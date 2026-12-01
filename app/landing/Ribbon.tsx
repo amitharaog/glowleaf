@@ -1,0 +1,119 @@
+"use client";
+
+// A continuously scrolling, concave 3D ribbon of creator cards (like looking along the inside of a cylinder).
+
+import { useEffect, useRef } from "react";
+import { Art, type ArtKind } from "./Art";
+
+type Card = { art: ArtKind; name: string; niche: string; status: string; tone: "ok" | "info" | "warn" | "grey" };
+
+const CARDS: Card[] = [
+  { art: "dropper", name: "Riya Kapoor", niche: "Skincare", status: "Confirmed · ₹12,000", tone: "ok" },
+  { art: "portrait", name: "Ananya Rao", niche: "Beauty", status: "Invite sent", tone: "info" },
+  { art: "citrus", name: "Kabir Mehta", niche: "Wellness", status: "Best offer · ₹9,000", tone: "info" },
+  { art: "jar", name: "Meera Iyer", niche: "Clean beauty", status: "Needs your call", tone: "warn" },
+  { art: "portrait2", name: "Tara Nair", niche: "Lifestyle", status: "Confirmed · ₹11,000", tone: "ok" },
+  { art: "tube", name: "Arjun Shah", niche: "Men's grooming", status: "Reminder sent", tone: "grey" },
+  { art: "sun", name: "Sana Sheikh", niche: "Travel", status: "Confirmed · ₹14,000", tone: "ok" },
+  { art: "drops", name: "Ishita Bose", niche: "Skincare", status: "Clarifying", tone: "info" },
+  { art: "leaf", name: "Dev Malhotra", niche: "Ayurveda", status: "Confirmed · ₹8,500", tone: "ok" },
+  { art: "soap", name: "Nisha Pillai", niche: "Self-care", status: "Declined politely", tone: "grey" },
+];
+
+const CARD_W = 168;
+const GAP = 18;
+
+export default function Ribbon() {
+  const wrap = useRef<HTMLDivElement>(null);
+  const items = useRef<(HTMLDivElement | null)[]>([]);
+
+  useEffect(() => {
+    const el = wrap.current;
+    if (!el) return;
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    let cardW = CARD_W;
+    let step = CARD_W + GAP;
+    let total = CARDS.length * 2 * step; // track is the list twice
+    let offset = 0;
+    let speed = 0.45; // px per frame
+    let target = speed;
+    let raf = 0;
+    let width = el.clientWidth;
+
+    const measure = () => {
+      width = el.clientWidth;
+      cardW = items.current[0]?.offsetWidth || CARD_W;
+      step = cardW + (width < 640 ? 12 : GAP);
+      total = CARDS.length * 2 * step;
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+
+    const layout = () => {
+      const half = Math.max(width / 2, 320);
+      const depth = Math.min(150, width * 0.12);
+      items.current.forEach((node, i) => {
+        if (!node) return;
+        let x = i * step - offset;
+        x = ((x % total) + total) % total; // wrap 0..total
+        x -= total / 2; // centre the track
+        const n = Math.max(-1.5, Math.min(1.5, (x + cardW / 2) / half));
+        const a = Math.abs(n);
+        const z = a * a * depth; // edges come forward
+        const rot = -n * 26; // edges turn to face the centre
+        const y = -a * a * 10;
+        node.style.transform = `translate3d(${x}px, ${y}px, ${z}px) rotateY(${rot}deg)`;
+        node.style.opacity = a > 1.4 ? String(Math.max(0, (1.5 - a) * 10)) : "1";
+        node.style.zIndex = String(Math.round(a * 100));
+      });
+    };
+
+    const tick = () => {
+      speed += (target - speed) * 0.06;
+      offset += speed;
+      layout();
+      raf = requestAnimationFrame(tick);
+    };
+
+    const slow = () => (target = 0.08);
+    const go = () => (target = 0.45);
+    el.addEventListener("mouseenter", slow);
+    el.addEventListener("mouseleave", go);
+
+    if (reduce) layout();
+    else raf = requestAnimationFrame(tick);
+
+    return () => {
+      cancelAnimationFrame(raf);
+      ro.disconnect();
+      el.removeEventListener("mouseenter", slow);
+      el.removeEventListener("mouseleave", go);
+    };
+  }, []);
+
+  const list = [...CARDS, ...CARDS];
+  return (
+    <div className="ribbon" ref={wrap} aria-label="Creators in a Glowleaf campaign" role="img">
+      <div className="ribbon-stage">
+        {list.map((c, i) => (
+          <div
+            key={i}
+            className="rcard"
+            ref={(n) => {
+              items.current[i] = n;
+            }}
+            aria-hidden={i >= CARDS.length}
+          >
+            <div className="rcard-art"><Art kind={c.art} id={`a${i}`} /></div>
+            <span className={`rchip ${c.tone}`}><i />{c.status}</span>
+            <div className="rcard-foot">
+              <b>{c.name}</b>
+              <span>{c.niche}</span>
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}

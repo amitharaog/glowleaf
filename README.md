@@ -1,6 +1,6 @@
 # Glowleaf · Creator Outreach
 
-**Live app:** https://glowleaf-eta.vercel.app
+**Live app:** https://glowleaf-eta.vercel.app (landing page) · **Console:** https://glowleaf-eta.vercel.app/app
 
 Glowleaf's brand manager uploads one Excel roster for a campaign. The app then:
 
