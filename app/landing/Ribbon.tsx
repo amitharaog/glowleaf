@@ -3,21 +3,23 @@
 // A continuously scrolling, concave 3D ribbon of creator cards (like looking along the inside of a cylinder).
 
 import { useEffect, useRef } from "react";
-import { Art, type ArtKind } from "./Art";
 
-type Card = { art: ArtKind; name: string; niche: string; status: string; tone: "ok" | "info" | "warn" | "grey" };
+type Card = { img: string; name: string; niche: string; status: string; tone: "ok" | "info" | "warn" | "grey" };
 
+// Photos: Unsplash (Unsplash License), resized and self-hosted in /public/creators.
 const CARDS: Card[] = [
-  { art: "dropper", name: "Riya Kapoor", niche: "Skincare", status: "Confirmed · ₹12,000", tone: "ok" },
-  { art: "portrait", name: "Ananya Rao", niche: "Beauty", status: "Invite sent", tone: "info" },
-  { art: "citrus", name: "Kabir Mehta", niche: "Wellness", status: "Best offer · ₹9,000", tone: "info" },
-  { art: "jar", name: "Meera Iyer", niche: "Clean beauty", status: "Needs your call", tone: "warn" },
-  { art: "portrait2", name: "Tara Nair", niche: "Lifestyle", status: "Confirmed · ₹11,000", tone: "ok" },
-  { art: "tube", name: "Arjun Shah", niche: "Men's grooming", status: "Reminder sent", tone: "grey" },
-  { art: "sun", name: "Sana Sheikh", niche: "Travel", status: "Confirmed · ₹14,000", tone: "ok" },
-  { art: "drops", name: "Ishita Bose", niche: "Skincare", status: "Clarifying", tone: "info" },
-  { art: "leaf", name: "Dev Malhotra", niche: "Ayurveda", status: "Confirmed · ₹8,500", tone: "ok" },
-  { art: "soap", name: "Nisha Pillai", niche: "Self-care", status: "Declined politely", tone: "grey" },
+  { img: "c01", name: "@riya.glows", niche: "Skincare · 82k", status: "Confirmed · ₹12,000", tone: "ok" },
+  { img: "c02", name: "@smileswithsam", niche: "Lifestyle · 64k", status: "Invite sent", tone: "info" },
+  { img: "c03", name: "@dev.grooms", niche: "Men's grooming · 41k", status: "Best offer · ₹9,000", tone: "info" },
+  { img: "c04", name: "@spa.sundays", niche: "Self-care · 57k", status: "Needs your call", tone: "warn" },
+  { img: "c05", name: "@melanin.routine", niche: "Beauty · 120k", status: "Confirmed · ₹14,000", tone: "ok" },
+  { img: "c06", name: "@outdoors.ana", niche: "Travel · 38k", status: "Reminder sent", tone: "grey" },
+  { img: "c07", name: "@golden.hour.skin", niche: "Skincare · 73k", status: "Confirmed · ₹11,000", tone: "ok" },
+  { img: "c08", name: "@makeup.drawer", niche: "Makeup · 95k", status: "Clarifying", tone: "info" },
+  { img: "c09", name: "@clean.mira", niche: "Wellness · 29k", status: "Confirmed · ₹8,500", tone: "ok" },
+  { img: "c10", name: "@redhead.rituals", niche: "Beauty · 66k", status: "Declined politely", tone: "grey" },
+  { img: "c11", name: "@studio.lin", niche: "Minimal skin · 47k", status: "Confirmed · ₹10,000", tone: "ok" },
+  { img: "c12", name: "@arjun.daily", niche: "Lifestyle · 52k", status: "Invite sent", tone: "info" },
 ];
 
 const CARD_W = 168;
@@ -128,7 +130,7 @@ export default function Ribbon() {
             }}
             aria-hidden={i >= CARDS.length}
           >
-            <div className="rcard-art"><Art kind={c.art} id={`a${i}`} /></div>
+            <img className="rcard-art" src={`/creators/${c.img}.jpg`} alt="" width={336} height={476} loading={i < 8 ? "eager" : "lazy"} decoding="async" draggable={false} />
             <span className={`rchip ${c.tone}`}><i />{c.status}</span>
             <div className="rcard-foot">
               <b>{c.name}</b>

@@ -91,3 +91,20 @@ npm test        # unit tests for the roster, reader and engine
 ```
 
 Environment variables: `DATABASE_URL` (Neon/Postgres; the table is created automatically), and optionally `ANTHROPIC_API_KEY`, `SMTP_*`, `EMAIL_REDIRECT_TO`.
+
+## Image credits
+
+Creator photos on the landing page are from [Unsplash](https://unsplash.com) and used under the [Unsplash License](https://unsplash.com/license). They are resized and stored in `public/creators/`, and the handles shown on them are fictional.
+
+- `c01.jpg`: https://unsplash.com/photos/1488426862026-3ee34a7d66df
+- `c02.jpg`: https://unsplash.com/photos/1494790108377-be9c29b29330
+- `c03.jpg`: https://unsplash.com/photos/1507003211169-0a1dd7228f2d
+- `c04.jpg`: https://unsplash.com/photos/1570172619644-dfd03ed5d881
+- `c05.jpg`: https://unsplash.com/photos/1531123897727-8f129e1688ce
+- `c06.jpg`: https://unsplash.com/photos/1517841905240-472988babdf9
+- `c07.jpg`: https://unsplash.com/photos/1544005313-94ddf0286df2
+- `c08.jpg`: https://unsplash.com/photos/1596462502278-27bfdc403348
+- `c09.jpg`: https://unsplash.com/photos/1580489944761-15a19d654956
+- `c10.jpg`: https://unsplash.com/photos/1529626455594-4ff0802cfb7e
+- `c11.jpg`: https://unsplash.com/photos/1534528741775-53994a69daeb
+- `c12.jpg`: https://unsplash.com/photos/1506794778202-cad84cf45f1d

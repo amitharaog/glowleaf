@@ -56,6 +56,21 @@ const time = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: "nume
 const dateTime = (iso: string) => new Date(iso).toLocaleString([], { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 const fmtSize = (b: number) => (b < 1024 ? `${b} B` : b < 1048576 ? `${(b / 1024).toFixed(1)} KB` : `${(b / 1048576).toFixed(1)} MB`);
 
+// Pointer-driven 3D tilt for raised tiles.
+function tilt(e: React.PointerEvent<HTMLElement>) {
+  const el = e.currentTarget;
+  const r = el.getBoundingClientRect();
+  el.style.setProperty("--tx", `${((e.clientY - r.top) / r.height - 0.5) * -10}deg`);
+  el.style.setProperty("--ty", `${((e.clientX - r.left) / r.width - 0.5) * 12}deg`);
+  el.style.setProperty("--lift", "1");
+}
+function untilt(e: React.PointerEvent<HTMLElement>) {
+  const el = e.currentTarget;
+  el.style.setProperty("--tx", "0deg");
+  el.style.setProperty("--ty", "0deg");
+  el.style.setProperty("--lift", "0");
+}
+
 function Badge({ status }: { status: string }) {
   return (
     <span className={`badge b-${status}`}>
@@ -289,6 +304,8 @@ export default function Home() {
                     </div>
                   ) : (
                     <div
+                      onPointerMove={tilt}
+                      onPointerLeave={untilt}
                       className={`drop ${over ? "over" : ""}`}
                       role="button"
                       tabIndex={0}
@@ -530,7 +547,7 @@ function CampaignHeader({ view, busy, onAdvance, onRefresh }: { view: View; busy
       </div>
       <div className="kpis">
         {kpis.map((k) => (
-          <div className="kpi" key={k.key}>
+          <div className="kpi" key={k.key} onPointerMove={tilt} onPointerLeave={untilt}>
             <div className="kpi-label"><span className={`dot d-${k.key}`} />{k.label}</div>
             <div className="kpi-value num">{k.value}</div>
             <div className="kpi-note">{k.note ?? "\u00a0"}</div>
