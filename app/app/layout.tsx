@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 
 export const metadata: Metadata = {
-  title: "Console · Glowleaf Creator Partnerships",
+  title: "Console · Luméra",
   description: "Upload a creator roster and watch Glowleaf invite, negotiate and report back.",
 };
 

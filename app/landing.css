@@ -170,3 +170,9 @@
 .rcard:hover .rcard-cta, .rcard:focus-visible .rcard-cta { opacity: 1; transform: translate(-50%, -50%); }
 .rcard:focus-visible { outline: 3px solid #1f4d3a; outline-offset: 3px; }
 @media (hover: none) { .rcard-cta { display: none; } }
+
+/* logo lockup */
+.lp-logo { color: var(--ink); }
+.lp-lockup { display: inline-flex; flex-direction: column; align-items: center; gap: 12px; }
+.lp-rule { display: block; width: 30px; height: 1px; background: var(--ink); opacity: 0.45; }
+.lp-foot { align-items: flex-end; }

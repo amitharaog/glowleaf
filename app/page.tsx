@@ -3,6 +3,7 @@ import { Caveat } from "next/font/google";
 import Ribbon from "./landing/Ribbon";
 import Tilt from "./landing/Tilt";
 import { Icon } from "./icons";
+import { Logo } from "./brand";
 import "./landing.css";
 
 const hand = Caveat({ subsets: ["latin"], weight: ["500", "600"], variable: "--font-hand" });
@@ -18,9 +19,8 @@ export default function Landing() {
     <div className={`lp ${hand.variable}`}>
       <div className="lp-frame">
         <header className="lp-nav">
-          <Link href="/" className="lp-logo" aria-label="Glowleaf home">
-            <span className="lp-mark"><Icon name="leaf" size={15} /></span>
-            Glowleaf
+          <Link href="/" className="lp-logo" aria-label="Luméra home">
+            <Logo size={30} />
           </Link>
           <Link className="lp-btn dark sm" href="/app">Open console</Link>
         </header>
@@ -56,8 +56,11 @@ export default function Landing() {
         </Tilt>
 
         <footer className="lp-foot">
-          <span className="lp-logo sm"><span className="lp-mark"><Icon name="leaf" size={13} /></span>Glowleaf</span>
-          <span>Creator partnerships · Mumbai</span>
+          <span className="lp-lockup">
+            <Logo size={34} tagline="Creator partnerships" className="stacked" />
+            <i className="lp-rule" />
+          </span>
+          <span>Built for Glowleaf Skincare · Mumbai</span>
         </footer>
       </div>
     </div>

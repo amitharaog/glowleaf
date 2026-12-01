@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Icon } from "../icons";
+import { Logo } from "../brand";
 import { SHOWCASE_AVATARS } from "@/lib/showcase-data";
 
 // ---------- types (mirror the API) ----------
@@ -305,12 +306,11 @@ export default function Home() {
       <div className="console-frame">
       <header className="appbar">
         <div className="appbar-in">
-          <a className="brand" href="/">
-            <span className="brand-mark"><Icon name="leaf" size={16} /></span>
-            <span className="brand-name">Glowleaf</span>
+          <a className="brand" href="/" aria-label="Luméra home">
+            <Logo size={28} />
           </a>
           <span className="brand-sep" />
-          <span className="brand-sub">Creator Partnerships</span>
+          <span className="brand-sub">Creator partnerships · Glowleaf Skincare</span>
           <div className="appbar-right">
             {health && (
               <>
