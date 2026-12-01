@@ -85,3 +85,11 @@ describe("intent", () => {
 
   it("no extra asks in a plain yes", () => expect(I("Yes, I'll post the reel and stories").extra_asks).toEqual([]));
 });
+
+describe("exploratory-testing fixes", () => {
+  it.each(["Can't wait to do this!", "👍", "count me in 🙌", "Looking forward to it"])("reads as a yes: %s", (t) => {
+    const r = I(t);
+    expect(r.accepts && !r.declines).toBe(true);
+  });
+  it("👎 reads as a no", () => expect(I("👎").declines).toBe(true));
+});

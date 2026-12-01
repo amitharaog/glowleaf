@@ -35,7 +35,7 @@ function xlsx(sheets) {
   for (const [name, rows] of Object.entries(sheets)) XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(rows), name);
   return XLSX.write(wb, { type: "buffer", bookType: "xlsx" });
 }
-function form(buf, name = "roster.xlsx", extra = {}) {
+function form(buf, name = "qa-roster.xlsx", extra = {}) {
   const fd = new FormData();
   fd.append("file", new Blob([buf]), name);
   for (const [k, v] of Object.entries(extra)) fd.append(k, v);
@@ -65,7 +65,7 @@ async function run() {
   // ---------------- B + C. The provided template ----------------
   head("B/C. The provided example (template) end to end");
   const tpl = xlsx({ Creators: [CH, ["C001", "Riya Kapoor", "riya.kapoor@example.com", "Skincare", 10000, 14000]], Invitations: [IH, ["INV-001", "C001", "Glow Serum Launch", "1 Reel and 2 Stories", "2026-12-15", "manager@example.com"]] });
-  let r = await call("POST", "/api/campaigns", form(tpl, "Glowleaf_Input_Template.xlsx"));
+  let r = await call("POST", "/api/campaigns", form(tpl, "qa-template.xlsx"));
   ok("Upload accepted (201)", r.status === 201, `${r.status} ${r.text.slice(0, 200)}`);
   const tid = r.json?.campaign_id;
   const inv = r.json?.emails?.[0];
@@ -85,7 +85,7 @@ async function run() {
   const N = 12;
   const roster = { Creators: [CH], Invitations: [IH] };
   for (let i = 1; i <= N; i++) { roster.Creators.push(creator(i)); roster.Invitations.push(invite(i)); }
-  r = await call("POST", "/api/campaigns", form(xlsx(roster), "twelve.xlsx"));
+  r = await call("POST", "/api/campaigns", form(xlsx(roster), "qa-twelve.xlsx"));
   const id = r.json?.campaign_id;
   ok("12-creator roster accepted, 12 invites sent", r.status === 201 && r.json?.emails?.filter((e) => e.kind === "invite").length === 12);
   const reply = (n, body) => call("POST", `/api/campaigns/${id}/replies`, { invite_id: `INV-${String(n).padStart(3, "0")}`, body });
@@ -147,7 +147,7 @@ async function run() {
 
   // Brief example scenario: CONFIRMED / DECLINED / NO_RESPONSE / ESCALATED via Replies sheet
   const four = { Creators: [CH, creator(1), creator(2), creator(3), creator(4)], Invitations: [IH, invite(1), invite(2), invite(3), invite(4)], Replies: [["invite_id", "reply"], ["INV-001", "Can we do 12000?"], ["INV-002", "No thanks"], ["INV-004", "Yes, but I need exclusivity"]] };
-  r = await call("POST", "/api/campaigns", form(xlsx(four), "brief-example.xlsx"));
+  r = await call("POST", "/api/campaigns", form(xlsx(four), "qa-brief-example.xlsx"));
   ok("Brief's 4-line example reproduced exactly", JSON.stringify(r.json?.summary?.lines) === JSON.stringify(["INV-001 | CONFIRMED | 12000", "INV-002 | DECLINED | -", "INV-003 | NO_RESPONSE | -", "INV-004 | ESCALATED | -"]), JSON.stringify(r.json?.summary?.lines));
 
   // ---------------- D. Exceptions ----------------
@@ -172,10 +172,10 @@ async function run() {
   await bad("Empty Invitations sheet", call("POST", "/api/campaigns", form(xlsx({ Creators: [CH, creator(1)], Invitations: [IH] }))), 422);
   await bad("Invalid email address", call("POST", "/api/campaigns", form(xlsx({ Creators: [CH, ["C001", "A", "not-an-email", "x", 1000, 2000]], Invitations: [IH, invite(1)] }))), 422);
   await bad("Bad posting deadline", call("POST", "/api/campaigns", form(xlsx({ Creators: [CH, creator(1)], Invitations: [IH, ["INV-001", "C001", "X", "1 reel", "someday", "manager@example.com"]] }))), 422);
-  await bad("Non-Excel file (.csv)", call("POST", "/api/campaigns", form(Buffer.from("a,b\n1,2"), "roster.csv")), 400);
+  await bad("Non-Excel file (.csv)", call("POST", "/api/campaigns", form(Buffer.from("a,b\n1,2"), "qa-roster.csv")), 400);
   await bad("Empty file", call("POST", "/api/campaigns", form(Buffer.alloc(0))), 400);
   await bad("No file at all", call("POST", "/api/campaigns", new FormData()), 400);
-  e = await call("POST", "/api/campaigns", form(Buffer.from([0, 1, 2, 3, 255, 254, 9, 9]), "junk.xlsx"));
+  e = await call("POST", "/api/campaigns", form(Buffer.from([0, 1, 2, 3, 255, 254, 9, 9]), "qa-junk.xlsx"));
   ok(`Garbage bytes named .xlsx → ${e.status} with a clear error`, [400, 422].includes(e.status) && e.json?.ok === false);
   await bad("Malformed JSON body", call("POST", "/api/campaigns", "{oops", "application/json"), 400);
   await bad("Reply with no body", call("POST", `/api/campaigns/${id}/replies`, { invite_id: "INV-001" }), 400);

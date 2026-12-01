@@ -190,6 +190,8 @@ export function applyReply(c: Campaign, inviteId: string, body: string, interp: 
     if (interp.declines && !interp.accepts) {
       return politeNo(`Creator declined.`, "plain");
     }
+    // A deal is a clear yes to a specific fee: if they named a lower number, that is the deal.
+    if (fee < s.current_offer) return confirm(fee, `Creator proposed ${inr(fee)}, below the ${inr(s.current_offer)} offered. Agreed at their fee.`);
     return confirm(s.current_offer, `Creator agreed to ${inr(s.current_offer)}.`);
   }
 

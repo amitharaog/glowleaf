@@ -1,0 +1,42 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  deployment_status:
+
+jobs:
+  test:
+    if: github.event_name != 'deployment_status'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Type check
+        run: npm run typecheck
+      - name: Unit tests
+        run: npm test
+      - name: Integration tests (in-memory store)
+        run: npm run test:integration
+      - name: Build
+        run: npm run build
+
+  post-deploy:
+    # After Vercel finishes a production deployment: smoke test + grader-style functional checks.
+    if: github.event_name == 'deployment_status' && github.event.deployment_status.state == 'success' && github.event.deployment.environment == 'Production'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Smoke test
+        run: npm run smoke -- "${{ github.event.deployment_status.target_url }}"
+      - name: Functional / acceptance checks
+        run: npm run check:live -- "${{ github.event.deployment_status.target_url }}"

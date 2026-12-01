@@ -187,3 +187,12 @@ describe("reminders only for creators who never replied", () => {
     expect(c.outbox.filter((e) => e.kind === "reminder")).toHaveLength(1);
   });
 });
+
+describe("creator names a fee below the offer", () => {
+  it("confirms at the creator's own (lower) fee, not the offer", () => {
+    const c = campaign(1);
+    const r = reply(c, "INV-001", "My rate is ₹9,000");
+    expect(r.status).toBe("CONFIRMED");
+    expect(c.invites[0].agreed_fee).toBe(9000);
+  });
+});

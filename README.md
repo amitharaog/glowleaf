@@ -89,9 +89,22 @@ Every email is recorded in the campaign outbox, visible in the UI and the API. T
 ```bash
 npm install
 npm run dev     # http://localhost:3000 (in-memory storage without DATABASE_URL)
-npm test        # unit tests for the roster, reader and engine
-npm run check:live -- https://glowleaf-eta.vercel.app   # black-box check of a deployed build (68 checks)
 ```
+
+## Testing
+
+Each test type from Atlassian's [types of software testing](https://www.atlassian.com/continuous-delivery/software-testing/types-of-software-testing):
+
+| Type | Command | What it covers |
+|---|---|---|
+| Unit | `npm test` | Roster validation, the reply reader and the negotiation engine, one function at a time (79 tests) |
+| Integration | `npm run test:integration` | The real API routes, engine and store working together. Set `DATABASE_URL` to run them against Postgres, including replies that arrive at the same moment |
+| Functional / acceptance | `npm run check:live -- <url>` | 68 black-box checks of every rule in the brief and the rubric against a deployed URL |
+| End-to-end | `npm run e2e -- <url>` | A real browser runs the main user journeys: landing → creator chat, upload, reply, escalation decision, settle, export, reload, phone layout |
+| Performance | `npm run perf -- <url>` | Latency under concurrent load, a 15-reply burst on one campaign, and a 500-creator roster |
+| Smoke | `npm run smoke -- <url>` | A 2-second post-deploy check that the major features work |
+
+CI (`.github/workflows/ci.yml`) runs type-check, unit tests, integration tests and the build on every push. After each successful production deploy, it runs the smoke and functional checks against the new deployment.
 
 Environment variables: `DATABASE_URL` (Neon/Postgres; the table is created automatically), and optionally `ANTHROPIC_API_KEY`, `SMTP_*`, `EMAIL_REDIRECT_TO`.
 

@@ -58,6 +58,7 @@ const DECLINE = [
   /\bi\s+(have\s+to|must)\s+say\s+no\b/,
   /\bthe\s+answer\s+is\s+no\b/,
   /\bno\s+deal\b/,
+  /👎/u,
 ];
 
 const ACCEPT = [
@@ -78,6 +79,8 @@ const ACCEPT = [
   /\b(on\s+board|onboard|interested)\b/,
   /\bi\s+can\s+do\s+(it|this|that)\b/,
   /\bwill\s+do\b/,
+  /\blooking\s+forward\b/,
+  /(👍|✅|🙌|🤝|👌|💯|🥳|😍)/u,
 ];
 
 // Hedges: the creator hasn't made up their mind.
@@ -178,7 +181,8 @@ export function interpretRules(raw: string): Interpretation {
   for (const p of DECLINE) forAccept = forAccept.replace(new RegExp(p.source, "g"), " ");
   for (const p of HEDGE) forAccept = forAccept.replace(new RegExp(p.source, "g"), " ");
   const hedges = anyMatch(HEDGE, cleaned);
-  const accepts = anyMatch(ACCEPT, forAccept) && !hedges;
+  const eager = /\b(can'?t|cannot|can\s+not)\s+wait\b/.test(lower);
+  const accepts = (anyMatch(ACCEPT, forAccept) || eager) && !hedges;
   if (hedges) notes.push("Reply hedges (e.g. 'maybe', 'not sure'); not treated as a yes.");
   const wants_more = anyMatch(WANTS_MORE, lower);
 

@@ -7,9 +7,14 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "test": "vitest run",
+    "test": "vitest run tests --exclude tests/integration/**",
     "typecheck": "tsc --noEmit",
-    "check:live": "node scripts/check-live.mjs"
+    "check:live": "node scripts/check-live.mjs",
+    "test:integration": "vitest run tests/integration",
+    "test:all": "vitest run",
+    "smoke": "node scripts/smoke.mjs",
+    "perf": "node scripts/perf.mjs",
+    "e2e": "node scripts/e2e.mjs"
   },
   "dependencies": {
     "@neondatabase/serverless": "1.0.2",

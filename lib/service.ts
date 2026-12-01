@@ -5,7 +5,7 @@ import { readJson, readWorkbook, validateRoster, problemsToText, UnreadableFileE
 import { interpretRules, isUnclear } from "./interpret";
 import { aiEnabled, interpretWithAI } from "./ai";
 import { applyReply, DecisionError, resolveEscalation, campaignNow, createCampaign, fastForwardToEnd, isFinal, runClockTo, runScript, summaryLines, tick, SUMMARY_SUBJECT } from "./engine";
-import { findCampaignByInvite, getCampaign, saveCampaign } from "./store";
+import { findCampaignByInvite, getCampaign, getCampaignVersioned, saveCampaign, saveCampaignIf } from "./store";
 import { deliver } from "./mailer";
 
 export class HttpError extends Error {
@@ -134,24 +134,65 @@ export async function uploadRoster(input: UploadInput) {
   const scripted = result.roster.replies.length > 0;
   if (scripted) await runScript(c, result.roster.replies, interpret);
   else if (input.fastForward) fastForwardToEnd(c);
-  await deliver(c.outbox);
   await saveCampaign(c);
+  await deliverAndRecord(c.id, c.outbox);
   return { ok: true, warnings: result.warnings, mode: scripted ? "scripted_replies" : input.fastForward ? "fast_forward" : "live", ...view(c) };
+}
+
+// ---------- safe read-modify-write ----------
+
+/**
+ * Load a campaign, bring its timers up to date, apply `fn`, and save only if nobody else
+ * saved in between. On a conflict, re-read and re-apply (fn must only touch `c`).
+ * Emails are delivered once, after the winning save.
+ */
+async function mutate<T>(id: string, fn: (c: Campaign, now: number) => T | Promise<T>): Promise<{ c: Campaign; result: T; fresh: Email[] }> {
+  for (let attempt = 0; attempt < 12; attempt++) {
+    const got = await getCampaignVersioned(id);
+    if (!got) throw new HttpError(404, `No campaign with id "${id}".`);
+    const { c, version } = got;
+    const before = c.outbox.length;
+    const snapshot = JSON.stringify(c);
+    const now = campaignNow(c);
+    runClockTo(c, now); // lazy timers: reminders / closures that fell due
+    const result = await fn(c, campaignNow(c));
+    const fresh = c.outbox.slice(before);
+    if (JSON.stringify(c) === snapshot) return { c, result, fresh };
+    if (await saveCampaignIf(c, version)) {
+      if (fresh.length) await deliverAndRecord(c.id, fresh);
+      return { c, result, fresh };
+    }
+    await new Promise((r) => setTimeout(r, 15 + Math.random() * 40 * (attempt + 1)));
+  }
+  throw new HttpError(503, "The campaign is busy with other updates; please retry.");
+}
+
+/** Real delivery (only when SMTP is configured), then record delivery status. */
+async function deliverAndRecord(id: string, emails: Email[]) {
+  const copies = emails.map((e) => ({ ...e }));
+  await deliver(copies);
+  const changed = copies.filter((e) => e.delivery !== "simulated");
+  if (!changed.length) return;
+  const status = new Map(changed.map((e) => [e.id, e]));
+  try {
+    await mutate(id, (c) => {
+      for (const e of c.outbox) {
+        const d = status.get(e.id);
+        if (d) {
+          e.delivery = d.delivery;
+          e.delivery_note = d.delivery_note;
+        }
+      }
+    });
+  } catch {
+    /* delivery status is informational */
+  }
 }
 
 // ---------- load with lazy timers ----------
 
 export async function loadCampaign(id: string): Promise<Campaign> {
-  const c = await getCampaign(id);
-  if (!c) throw new HttpError(404, `No campaign with id "${id}".`);
-  const statusesBefore = c.invites.map((i) => i.status).join(",");
-  const fresh = runClockTo(c, campaignNow(c));
-  const changed = statusesBefore !== c.invites.map((i) => i.status).join(",");
-  if (fresh.length || changed) {
-    await deliver(fresh);
-    await saveCampaign(c);
-  }
-  return c;
+  return (await mutate(id, () => undefined)).c;
 }
 
 // ---------- replies ----------
@@ -163,27 +204,26 @@ export async function receiveReply(opts: { campaignId?: string; inviteId?: strin
   if (!inviteId) throw new HttpError(400, 'Missing "invite_id" (or a subject containing [INV-xxx]).');
   if (!body.trim()) throw new HttpError(400, 'Missing "body": the text of the creator\'s reply.');
 
-  let c: Campaign | null;
-  if (opts.campaignId) c = await loadCampaign(opts.campaignId);
-  else {
-    c = await findCampaignByInvite(inviteId);
-    if (c) c = await loadCampaign(c.id);
-  }
-  if (!c) throw new HttpError(404, `No campaign contains invite "${inviteId}".`);
-  const s = c.invites.find((i) => i.invite_id.toUpperCase() === inviteId.toUpperCase());
-  if (!s) throw new HttpError(404, `Campaign ${c.id} has no invite "${inviteId}".`);
-  if (opts.from && opts.from.trim() && opts.from.trim().toLowerCase() !== s.creator_email.toLowerCase()) {
-    throw new HttpError(403, `Reply for ${s.invite_id} came from ${opts.from}, not the invited creator.`);
+  let campaignId = opts.campaignId;
+  if (!campaignId) {
+    const found = await findCampaignByInvite(inviteId);
+    if (!found) throw new HttpError(404, `No campaign contains invite "${inviteId}".`);
+    campaignId = found.id;
   }
 
-  const now = campaignNow(c);
-  const interp = await interpret(body, s);
-  const before = c.outbox.length;
-  const r = applyReply(c, s.invite_id, body, interp, now);
-  tick(c, now); // may complete the campaign and send the summary
-  const fresh = c.outbox.slice(before);
-  await deliver(fresh);
-  await saveCampaign(c);
+  const { c, result } = await mutate(campaignId, async (c, now) => {
+    const s = c.invites.find((i) => i.invite_id.toUpperCase() === inviteId.toUpperCase());
+    if (!s) throw new HttpError(404, `Campaign ${c.id} has no invite "${inviteId}".`);
+    if (opts.from && opts.from.trim() && opts.from.trim().toLowerCase() !== s.creator_email.toLowerCase()) {
+      throw new HttpError(403, `Reply for ${s.invite_id} came from ${opts.from}, not the invited creator.`);
+    }
+    const interp = await interpret(body, s);
+    const before = c.outbox.length;
+    const r = applyReply(c, s.invite_id, body, interp, now);
+    tick(c, now); // may complete the campaign and send the summary
+    return { r, interp, emails: c.outbox.slice(before) };
+  });
+  const { r, interp, emails } = result;
   return {
     ok: true,
     campaign_id: c.id,
@@ -193,7 +233,7 @@ export async function receiveReply(opts: { campaignId?: string; inviteId?: strin
     ignored: r.ignored ?? false,
     reason: r.reason,
     interpretation: interp,
-    emails: fresh,
+    emails,
     campaign_status: c.invites.every(isFinal) ? "COMPLETE" : "IN_PROGRESS",
     summary: c.invites.every(isFinal) ? { subject: SUMMARY_SUBJECT, lines: summaryLines(c), text: summaryLines(c).join("\n") } : null,
   };
@@ -202,21 +242,22 @@ export async function receiveReply(opts: { campaignId?: string; inviteId?: strin
 // ---------- clock ----------
 
 export async function advance(id: string, opts: { minutes?: number; toEnd?: boolean }) {
-  const c = await loadCampaign(id);
-  const before = c.outbox.length;
-  if (opts.toEnd || opts.minutes === undefined) {
-    fastForwardToEnd(c);
-  } else {
-    const minutes = Number(opts.minutes);
+  let minutes: number | undefined;
+  if (!(opts.toEnd || opts.minutes === undefined)) {
+    minutes = Number(opts.minutes);
     if (!Number.isFinite(minutes) || minutes <= 0 || minutes > 24 * 60)
       throw new HttpError(400, '"minutes" must be a number between 1 and 1440.');
-    c.offset_ms += minutes * 60 * 1000;
-    runClockTo(c, campaignNow(c));
   }
-  const fresh = c.outbox.slice(before);
-  await deliver(fresh);
-  await saveCampaign(c);
-  return { ok: true, new_emails: fresh, ...view(c) };
+  const { c, result } = await mutate(id, (c) => {
+    const before = c.outbox.length;
+    if (minutes === undefined) fastForwardToEnd(c);
+    else {
+      c.offset_ms += minutes * 60 * 1000;
+      runClockTo(c, campaignNow(c));
+    }
+    return c.outbox.slice(before);
+  });
+  return { ok: true, new_emails: result, ...view(c) };
 }
 
 // ---------- manager decisions ----------
@@ -227,16 +268,14 @@ export async function decideEscalation(id: string, inviteId: string, b: Record<s
   if (!decision) throw new HttpError(400, '"decision" must be "approve" or "decline".');
   const fee = b.fee === undefined || b.fee === null || b.fee === "" ? null : Number(b.fee);
   if (fee !== null && !Number.isFinite(fee)) throw new HttpError(400, '"fee" must be a number.');
-  const c = await loadCampaign(id);
-  let r;
-  try {
-    r = resolveEscalation(c, inviteId, { decision, fee, note: typeof b.note === "string" ? b.note : "" }, campaignNow(c));
-  } catch (e) {
-    if (e instanceof DecisionError) throw new HttpError(409, e.message);
-    throw e;
-  }
-  await deliver(r.emails);
-  await saveCampaign(c);
+  const { c, result: r } = await mutate(id, (c, now) => {
+    try {
+      return resolveEscalation(c, inviteId, { decision, fee, note: typeof b.note === "string" ? b.note : "" }, now);
+    } catch (e) {
+      if (e instanceof DecisionError) throw new HttpError(409, e.message);
+      throw e;
+    }
+  });
   return { ok: true, invite_id: r.invite.invite_id, manager_decision: r.invite.manager_decision, new_emails: r.emails, ...view(c) };
 }
 
@@ -244,7 +283,9 @@ export async function decideEscalation(id: string, inviteId: string, b: Record<s
 
 export function toCsv(c: Campaign): string {
   const esc = (v: unknown) => {
-    const t = v === null || v === undefined ? "" : String(v);
+    let t = v === null || v === undefined ? "" : String(v);
+    // Neutralise spreadsheet formulas (CSV injection): text starting with = + - @ is shown, never run.
+    if (/^[=+\-@\t\r]/.test(t)) t = "'" + t;
     return /[",\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t;
   };
   const head = ["invite_id", "creator_id", "creator_name", "creator_email", "campaign", "status", "agreed_fee", "standard_fee", "max_fee", "reminded", "counter_offer_made", "clarification_asked", "opted_out", "manager_decision", "manager_fee", "outcome"];
