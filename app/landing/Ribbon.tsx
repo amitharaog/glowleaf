@@ -120,17 +120,17 @@ export default function Ribbon() {
 
   const list = [...CARDS, ...CARDS];
   return (
-    <div className="ribbon" ref={wrap} aria-label="Creators in a Glowleaf campaign. Select one to open the console.">
+    <div className="ribbon" ref={wrap} aria-label="Creators in a Glowleaf campaign. Select one to open the conversation.">
       <div className="ribbon-stage" ref={stage}>
         {list.map((c, i) => (
           <Link
             key={i}
-            href="/app"
+            href={`/app?creator=${c.img}`}
             className="rcard"
             ref={(n) => {
               items.current[i] = n;
             }}
-            aria-label={`${c.name}, ${c.status}. Open the console`}
+            aria-label={`${c.name}, ${c.status}. Open the conversation`}
             aria-hidden={i >= CARDS.length || undefined}
             tabIndex={i >= CARDS.length ? -1 : undefined}
             draggable={false}
@@ -141,7 +141,7 @@ export default function Ribbon() {
               <b>{c.name}</b>
               <span>{c.niche}</span>
             </div>
-            <span className="rcard-cta">Open console →</span>
+            <span className="rcard-cta">Open chat →</span>
           </Link>
         ))}
       </div>

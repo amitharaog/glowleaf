@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Icon } from "../icons";
+import { SHOWCASE_AVATARS } from "@/lib/showcase-data";
 
 // ---------- types (mirror the API) ----------
 type Email = { id: string; at: string; to: string; subject: string; body: string; invite_id: string | null; kind: string; delivery: string; delivery_note?: string };
@@ -100,6 +101,12 @@ function untilt(e: React.PointerEvent<HTMLElement>) {
   el.style.setProperty("--lift", "0");
 }
 
+function Avatar({ email, name, lg }: { email: string; name: string; lg?: boolean }) {
+  const photo = SHOWCASE_AVATARS[email.toLowerCase()];
+  if (photo) return <img className={`avatar photo ${lg ? "lg" : ""}`} src={photo} alt="" width={lg ? 40 : 30} height={lg ? 40 : 30} />;
+  return <span className={`avatar ${lg ? "lg" : ""}`}>{initials(name || email)}</span>;
+}
+
 function Badge({ status }: { status: string }) {
   return (
     <span className={`badge b-${status}`}>
@@ -153,8 +160,22 @@ export default function Home() {
   useEffect(() => {
     loadList();
     fetch("/api/health").then((r) => r.json()).then(setHealth).catch(() => {});
-    const id = new URLSearchParams(window.location.search).get("c");
-    if (id) load(id);
+    const params = new URLSearchParams(window.location.search);
+    const creator = params.get("creator");
+    const id = params.get("c");
+    if (creator) {
+      // Arrived from a creator card on the landing page: open that creator's conversation.
+      fetch(`/api/showcase?card=${encodeURIComponent(creator)}`, { cache: "no-store" })
+        .then((r) => r.json())
+        .then(async (j) => {
+          if (!j.ok) return;
+          history.replaceState(null, "", `/app?c=${j.campaign_id}`);
+          await load(j.campaign_id);
+          if (j.invite_id) setOpenId(j.invite_id);
+          loadList();
+        })
+        .catch(() => {});
+    } else if (id) load(id);
   }, [load, loadList]);
 
   // Reminders and closures are evaluated whenever the campaign is read, so poll while it runs.
@@ -706,7 +727,7 @@ function InvitationsTable({ view, openId, onOpen }: { view: View; openId: string
                 <td><span className="inv-id">{i.invite_id}</span></td>
                 <td>
                   <div className="who">
-                    <span className="avatar">{initials(i.creator_name || i.creator_email)}</span>
+                    <Avatar email={i.creator_email} name={i.creator_name} />
                     <div style={{ minWidth: 0 }}>
                       <div className="who-name">{i.creator_name || "—"}</div>
                       <div className="who-mail">{i.creator_email}</div>
@@ -879,7 +900,7 @@ function ThreadDrawer({ inv, busy, onClose, onSend, deciding, onDecide }: {
       <div className="scrim" onClick={onClose} />
       <aside className="drawer" role="dialog" aria-label={`Thread with ${inv.creator_name}`}>
         <div className="drawer-head">
-          <span className="avatar lg">{initials(inv.creator_name || inv.creator_email)}</span>
+          <Avatar email={inv.creator_email} name={inv.creator_name} lg />
           <div className="grow">
             <div className="drawer-name">{inv.creator_name || inv.creator_email}</div>
             <div className="muted" style={{ fontSize: 12.5 }}>{inv.creator_email} · <span className="mono">{inv.invite_id}</span></div>
