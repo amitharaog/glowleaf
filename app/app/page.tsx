@@ -252,7 +252,6 @@ export default function Home() {
                 <span className="sys" title="Where campaigns are stored"><i className={health.storage === "postgres" ? "on" : ""} />{health.storage === "postgres" ? "Database" : "In-memory"}</span>
               </>
             )}
-            <a className="btn ghost icon" href="https://github.com/amitharaog/glowleaf" target="_blank" rel="noreferrer" aria-label="Source on GitHub"><Icon name="github" /></a>
           </div>
         </div>
       </header>
@@ -269,7 +268,6 @@ export default function Home() {
             </p>
           </div>
           <div className="btn-row">
-            <a className="btn" href="/api/template"><Icon name="download" />Template</a>
             <a className="btn" href="/api/template?demo=1"><Icon name="sheet" />Demo roster</a>
             {view && !showUpload && <button className="btn primary" onClick={newUpload}><Icon name="plus" />New upload</button>}
           </div>
@@ -414,7 +412,6 @@ export default function Home() {
                 <div>Advance the clock<code>POST /api/campaigns/:id/advance</code></div>
                 <div>Status and summary<code>GET /api/campaigns/:id</code></div>
               </div>
-              <div className="panel-foot"><a href="https://github.com/amitharaog/glowleaf#api" target="_blank" rel="noreferrer">Full reference in the README →</a></div>
             </section>
           </aside>
         </div>

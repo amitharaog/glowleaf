@@ -26,6 +26,7 @@ const GAP = 18;
 export default function Ribbon() {
   const wrap = useRef<HTMLDivElement>(null);
   const items = useRef<(HTMLDivElement | null)[]>([]);
+  const stage = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const el = wrap.current;
@@ -39,6 +40,9 @@ export default function Ribbon() {
     let target = speed;
     let raf = 0;
     let width = el.clientWidth;
+    let hovered = -1;
+    const lift = new Array(CARDS.length * 2).fill(0);
+    let tiltX = 0, tiltY = 0, curX = 0, curY = 0;
 
     const measure = () => {
       width = el.clientWidth;
@@ -62,8 +66,9 @@ export default function Ribbon() {
         const a = Math.abs(n);
         const z = a * a * depth; // edges come forward
         const rot = -n * 26; // edges turn to face the centre
-        const y = -a * a * 10;
-        node.style.transform = `translate3d(${x}px, ${y}px, ${z}px) rotateY(${rot}deg)`;
+        lift[i] += ((i === hovered ? 1 : 0) - lift[i]) * 0.15;
+        const y = -a * a * 10 - lift[i] * 18;
+        node.style.transform = `translate3d(${x}px, ${y}px, ${z + lift[i] * 60}px) rotateY(${rot * (1 - lift[i] * 0.6)}deg)`;
         node.style.opacity = a > 1.4 ? String(Math.max(0, (1.5 - a) * 10)) : "1";
         node.style.zIndex = String(Math.round(a * 100));
       });
@@ -72,14 +77,30 @@ export default function Ribbon() {
     const tick = () => {
       speed += (target - speed) * 0.06;
       offset += speed;
+      curX += (tiltX - curX) * 0.06;
+      curY += (tiltY - curY) * 0.06;
+      if (stage.current) stage.current.style.transform = `rotateX(${curX}deg) rotateY(${curY}deg)`;
       layout();
       raf = requestAnimationFrame(tick);
     };
 
     const slow = () => (target = 0.08);
-    const go = () => (target = 0.45);
+    const go = () => {
+      target = 0.45;
+      hovered = -1;
+    };
+    const onMove = (e: PointerEvent) => {
+      tiltX = (e.clientY / window.innerHeight - 0.5) * -10;
+      tiltY = (e.clientX / window.innerWidth - 0.5) * 12;
+    };
+    const onOver = (e: Event) => {
+      const card = (e.target as HTMLElement).closest(".rcard");
+      hovered = card ? items.current.indexOf(card as HTMLDivElement) : -1;
+    };
     el.addEventListener("mouseenter", slow);
     el.addEventListener("mouseleave", go);
+    el.addEventListener("pointerover", onOver);
+    window.addEventListener("pointermove", onMove);
 
     if (reduce) layout();
     else raf = requestAnimationFrame(tick);
@@ -89,13 +110,15 @@ export default function Ribbon() {
       ro.disconnect();
       el.removeEventListener("mouseenter", slow);
       el.removeEventListener("mouseleave", go);
+      el.removeEventListener("pointerover", onOver);
+      window.removeEventListener("pointermove", onMove);
     };
   }, []);
 
   const list = [...CARDS, ...CARDS];
   return (
     <div className="ribbon" ref={wrap} aria-label="Creators in a Glowleaf campaign" role="img">
-      <div className="ribbon-stage">
+      <div className="ribbon-stage" ref={stage}>
         {list.map((c, i) => (
           <div
             key={i}
