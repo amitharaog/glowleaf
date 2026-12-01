@@ -93,7 +93,7 @@
 .ribbon::after { right: 0; background: linear-gradient(-90deg, var(--cream), transparent); }
 .ribbon-stage { position: absolute; left: 50%; top: 30px; transform-style: preserve-3d; transform-origin: 0 120px; will-change: transform; }
 .rcard {
-  position: absolute; left: -84px; top: 0; width: 168px; height: 236px; border-radius: 18px; overflow: hidden; cursor: default;
+  position: absolute; left: -84px; top: 0; width: 168px; height: 236px; border-radius: 18px; overflow: hidden; cursor: pointer; display: block;
   background: #ddd; will-change: transform; backface-visibility: hidden;
   box-shadow: 0 1px 0 rgba(255, 255, 255, 0.5) inset, 0 18px 36px rgba(60, 40, 10, 0.2), 0 0 0 1px rgba(0, 0, 0, 0.05);
   -webkit-box-reflect: below 8px linear-gradient(transparent 72%, rgba(255, 255, 255, 0.22));
@@ -159,3 +159,14 @@
 @media (prefers-reduced-motion: reduce) {
   .lp *, .lp *::before, .lp *::after { animation: none !important; transition: none !important; }
 }
+
+/* creator cards are links to the console */
+.rcard-cta {
+  position: absolute; left: 50%; top: 50%; z-index: 2; padding: 7px 12px; border-radius: 999px;
+  background: #1b1a17; color: #f7f2ea; font-size: 11px; font-weight: 650; white-space: nowrap;
+  box-shadow: 0 2px 0 #000, 0 6px 12px rgba(0, 0, 0, 0.25);
+  opacity: 0; transform: translate(-50%, -40%); transition: opacity 0.2s ease, transform 0.2s ease;
+}
+.rcard:hover .rcard-cta, .rcard:focus-visible .rcard-cta { opacity: 1; transform: translate(-50%, -50%); }
+.rcard:focus-visible { outline: 3px solid #1f4d3a; outline-offset: 3px; }
+@media (hover: none) { .rcard-cta { display: none; } }

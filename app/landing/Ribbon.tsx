@@ -3,6 +3,7 @@
 // A continuously scrolling, concave 3D ribbon of creator cards (like looking along the inside of a cylinder).
 
 import { useEffect, useRef } from "react";
+import Link from "next/link";
 
 type Card = { img: string; name: string; niche: string; status: string; tone: "ok" | "info" | "warn" | "grey" };
 
@@ -27,7 +28,7 @@ const GAP = 18;
 
 export default function Ribbon() {
   const wrap = useRef<HTMLDivElement>(null);
-  const items = useRef<(HTMLDivElement | null)[]>([]);
+  const items = useRef<(HTMLAnchorElement | null)[]>([]);
   const stage = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -97,7 +98,7 @@ export default function Ribbon() {
     };
     const onOver = (e: Event) => {
       const card = (e.target as HTMLElement).closest(".rcard");
-      hovered = card ? items.current.indexOf(card as HTMLDivElement) : -1;
+      hovered = card ? items.current.indexOf(card as HTMLAnchorElement) : -1;
     };
     el.addEventListener("mouseenter", slow);
     el.addEventListener("mouseleave", go);
@@ -119,16 +120,20 @@ export default function Ribbon() {
 
   const list = [...CARDS, ...CARDS];
   return (
-    <div className="ribbon" ref={wrap} aria-label="Creators in a Glowleaf campaign" role="img">
+    <div className="ribbon" ref={wrap} aria-label="Creators in a Glowleaf campaign. Select one to open the console.">
       <div className="ribbon-stage" ref={stage}>
         {list.map((c, i) => (
-          <div
+          <Link
             key={i}
+            href="/app"
             className="rcard"
             ref={(n) => {
               items.current[i] = n;
             }}
-            aria-hidden={i >= CARDS.length}
+            aria-label={`${c.name}, ${c.status}. Open the console`}
+            aria-hidden={i >= CARDS.length || undefined}
+            tabIndex={i >= CARDS.length ? -1 : undefined}
+            draggable={false}
           >
             <img className="rcard-art" src={`/creators/${c.img}.jpg`} alt="" width={336} height={476} loading={i < 8 ? "eager" : "lazy"} decoding="async" draggable={false} />
             <span className={`rchip ${c.tone}`}><i />{c.status}</span>
@@ -136,7 +141,8 @@ export default function Ribbon() {
               <b>{c.name}</b>
               <span>{c.niche}</span>
             </div>
-          </div>
+            <span className="rcard-cta">Open console →</span>
+          </Link>
         ))}
       </div>
     </div>
