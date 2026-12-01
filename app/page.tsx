@@ -1,7 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Icon } from "./icons";
 
+// ---------- types (mirror the API) ----------
 type Email = { id: string; at: string; to: string; subject: string; body: string; invite_id: string | null; kind: string; delivery: string; delivery_note?: string };
 type Hist = { at: string; from: "system" | "creator"; text: string; action?: string };
 type Inv = {
@@ -13,38 +15,91 @@ type View = {
   counts: Record<string, number>; invitations: Inv[]; summary: { subject: string; lines: string[]; text: string } | null; emails: Email[];
 };
 type Problem = { sheet: string; row: number | null; message: string };
+type UploadError = { error: string; errors?: Problem[]; manager_notified?: string[] };
 type CampaignRow = { campaign_id: string; file_name: string; created_at: string; status: string; counts: Record<string, number> };
+type Health = { storage: string; ai_reader: boolean; real_email: boolean };
+type Toast = { id: number; title: string; body?: string; err?: boolean };
 
+// ---------- helpers ----------
 const inr = (n: number) => "₹" + n.toLocaleString("en-IN");
 const OPEN = ["INVITED", "AWAITING_CLARIFICATION", "COUNTER_OFFERED"];
+const MANAGER_KINDS = ["escalation", "summary", "validation_error"];
+const WINDOW_MIN = 120;
+const LABEL: Record<string, string> = {
+  CONFIRMED: "Confirmed",
+  DECLINED: "Declined",
+  ESCALATED: "Escalated",
+  NO_RESPONSE: "No response",
+  INVITED: "Awaiting reply",
+  AWAITING_CLARIFICATION: "Clarifying",
+  COUNTER_OFFERED: "Counter-offered",
+};
+const KIND: Record<string, string> = {
+  invite: "Invite",
+  reminder: "Reminder",
+  clarification: "Clarification",
+  counter_offer: "Counter-offer",
+  confirmation: "Confirmation",
+  decline: "Close-out",
+  holding: "Holding reply",
+  escalation: "Escalation",
+  summary: "Summary",
+  validation_error: "File rejected",
+};
+const QUICK = ["Yes, count me in!", "Could you do 12000?", "My rate is 25k.", "Hmm, maybe?", "Yes, but I'd want exclusivity.", "Not interested, thanks.", "Please stop emailing me."];
 
+const initials = (name: string) => name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]?.toUpperCase()).join("") || "?";
+const time = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+const dateTime = (iso: string) => new Date(iso).toLocaleString([], { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+const fmtSize = (b: number) => (b < 1024 ? `${b} B` : b < 1048576 ? `${(b / 1024).toFixed(1)} KB` : `${(b / 1048576).toFixed(1)} MB`);
+
+function Badge({ status }: { status: string }) {
+  return (
+    <span className={`badge b-${status}`}>
+      <span className={`dot d-${status}`} />
+      {LABEL[status] ?? status}
+    </span>
+  );
+}
+
+// ---------- page ----------
 export default function Home() {
   const [file, setFile] = useState<File | null>(null);
   const [over, setOver] = useState(false);
   const [fast, setFast] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState<{ error: string; errors?: Problem[]; manager_notified?: string[] } | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [err, setErr] = useState<UploadError | null>(null);
   const [warnings, setWarnings] = useState<string[]>([]);
   const [view, setView] = useState<View | null>(null);
-  const [open, setOpen] = useState<string | null>(null);
-  const [draft, setDraft] = useState("");
+  const [showUpload, setShowUpload] = useState(true);
+  const [openId, setOpenId] = useState<string | null>(null);
   const [tab, setTab] = useState<"all" | "manager" | "creators">("all");
   const [list, setList] = useState<CampaignRow[]>([]);
-  const [health, setHealth] = useState<{ storage: string; ai_reader: boolean; real_email: boolean } | null>(null);
+  const [health, setHealth] = useState<Health | null>(null);
+  const [toasts, setToasts] = useState<Toast[]>([]);
   const inputRef = useRef<HTMLInputElement>(null);
+
+  const toast = useCallback((t: Omit<Toast, "id">) => {
+    const id = Date.now() + Math.random();
+    setToasts((x) => [...x, { ...t, id }]);
+    setTimeout(() => setToasts((x) => x.filter((y) => y.id !== id)), 4200);
+  }, []);
 
   const loadList = useCallback(async () => {
     try {
-      const r = await fetch("/api/campaigns", { cache: "no-store" });
-      const j = await r.json();
+      const j = await (await fetch("/api/campaigns", { cache: "no-store" })).json();
       if (j.ok) setList(j.campaigns);
     } catch {}
   }, []);
 
   const load = useCallback(async (id: string) => {
-    const r = await fetch(`/api/campaigns/${id}`, { cache: "no-store" });
-    const j = await r.json();
-    if (j.ok) setView(j);
+    try {
+      const j = await (await fetch(`/api/campaigns/${id}`, { cache: "no-store" })).json();
+      if (j.ok) {
+        setView(j);
+        setShowUpload(false);
+      }
+    } catch {}
   }, []);
 
   useEffect(() => {
@@ -54,32 +109,46 @@ export default function Home() {
     if (id) load(id);
   }, [load, loadList]);
 
-  // Timers (reminders / closing) are evaluated whenever the campaign is read, so poll while it runs.
+  // Reminders and closures are evaluated whenever the campaign is read, so poll while it runs.
   useEffect(() => {
     if (!view || view.status === "COMPLETE") return;
     const t = setInterval(() => load(view.campaign_id), 15000);
     return () => clearInterval(t);
   }, [view, load]);
 
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpenId(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
   function select(id: string) {
     history.replaceState(null, "", `?c=${id}`);
     setErr(null);
     setWarnings([]);
-    setOpen(null);
+    setOpenId(null);
     load(id);
+  }
+
+  function newUpload() {
+    setShowUpload(true);
+    setFile(null);
+    setErr(null);
+    setTimeout(() => window.scrollTo({ top: 0, behavior: "smooth" }), 0);
   }
 
   async function upload() {
     if (!file) return;
-    setBusy(true);
+    setBusy("upload");
     setErr(null);
     setWarnings([]);
     try {
       const fd = new FormData();
       fd.append("file", file);
       if (fast) fd.append("fast_forward", "1");
-      const r = await fetch("/api/campaigns", { method: "POST", body: fd });
-      const j = await r.json();
+      const j = await (await fetch("/api/campaigns", { method: "POST", body: fd })).json();
       if (!j.ok) {
         setErr(j);
         setView(null);
@@ -87,251 +156,581 @@ export default function Home() {
       } else {
         setWarnings(j.warnings ?? []);
         setView(j);
+        setShowUpload(false);
+        setFile(null);
         history.replaceState(null, "", `?c=${j.campaign_id}`);
         loadList();
+        toast({ title: "Outreach started", body: `${j.invitations.length} invitation${j.invitations.length === 1 ? "" : "s"} sent.` });
       }
     } catch {
       setErr({ error: "Could not reach the server. Please try again." });
     } finally {
-      setBusy(false);
+      setBusy(null);
     }
   }
 
-  async function sendReply(inviteId: string) {
-    if (!view || !draft.trim()) return;
-    setBusy(true);
+  async function sendReply(inviteId: string, body: string) {
+    if (!view || !body.trim()) return false;
+    setBusy("reply");
     try {
-      const r = await fetch(`/api/campaigns/${view.campaign_id}/replies`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ invite_id: inviteId, body: draft }),
-      });
-      const j = await r.json();
-      if (!j.ok) alert(j.error);
-      setDraft("");
+      const j = await (
+        await fetch(`/api/campaigns/${view.campaign_id}/replies`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ invite_id: inviteId, body }),
+        })
+      ).json();
+      if (!j.ok) toast({ title: "Reply not processed", body: j.error, err: true });
+      else toast({ title: `${inviteId} · ${LABEL[j.status] ?? j.status}`, body: j.reason });
       await load(view.campaign_id);
       loadList();
+      return Boolean(j.ok);
     } finally {
-      setBusy(false);
+      setBusy(null);
     }
   }
 
   async function advance(minutes?: number) {
     if (!view) return;
-    setBusy(true);
+    setBusy(minutes ? "skip" : "settle");
     try {
-      await fetch(`/api/campaigns/${view.campaign_id}/advance`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(minutes ? { minutes } : { to_end: true }),
-      });
+      const j = await (
+        await fetch(`/api/campaigns/${view.campaign_id}/advance`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(minutes ? { minutes } : { to_end: true }),
+        })
+      ).json();
+      if (j.ok) toast({ title: minutes ? `Skipped ahead ${minutes} min` : "Campaign settled", body: `${j.new_emails.length} email${j.new_emails.length === 1 ? "" : "s"} sent.` });
       await load(view.campaign_id);
       loadList();
     } finally {
-      setBusy(false);
+      setBusy(null);
     }
   }
 
-  const emails = (view?.emails ?? [])
-    .filter((e) => (tab === "all" ? true : tab === "manager" ? ["escalation", "summary", "validation_error"].includes(e.kind) : !["escalation", "summary", "validation_error"].includes(e.kind)))
-    .slice()
-    .reverse();
-  const elapsed = view ? Math.max(0, Math.round((Date.parse(view.clock) - Date.parse(view.created_at)) / 60000)) : 0;
+  const opened = view?.invitations.find((i) => i.invite_id === openId) ?? null;
 
   return (
-    <div className="wrap">
-      <header className="top">
-        <div className="logo"><span className="leaf" aria-hidden /> Glowleaf · Creator Outreach</div>
-        <div className="row small muted">
-          {health && (
-            <>
-              <span>Reply reader: {health.ai_reader ? "AI + rules" : "rules"}</span>·
-              <span>Email: {health.real_email ? "real + outbox" : "simulated outbox"}</span>·
-              <span>Storage: {health.storage}</span>
-            </>
-          )}
+    <>
+      <header className="appbar">
+        <div className="appbar-in">
+          <a className="brand" href="/">
+            <span className="brand-mark"><Icon name="leaf" size={16} /></span>
+            <span className="brand-name">Glowleaf</span>
+          </a>
+          <span className="brand-sep" />
+          <span className="brand-sub">Creator Partnerships</span>
+          <div className="appbar-right">
+            {health && (
+              <>
+                <span className="sys" title="How creator replies are read"><i className="on" />Reader: {health.ai_reader ? "AI + rules" : "Rules"}</span>
+                <span className="sys" title="Email delivery"><i className={health.real_email ? "on" : ""} />Email: {health.real_email ? "Live" : "Simulated"}</span>
+                <span className="sys" title="Where campaigns are stored"><i className={health.storage === "postgres" ? "on" : ""} />{health.storage === "postgres" ? "Database" : "In-memory"}</span>
+              </>
+            )}
+            <a className="btn ghost icon" href="https://github.com/amitharaog/glowleaf" target="_blank" rel="noreferrer" aria-label="Source on GitHub"><Icon name="github" /></a>
+          </div>
         </div>
       </header>
 
-      <div className="grid">
-        <main>
-          <section className="card">
-            <h2>1. Upload the campaign roster</h2>
-            <div
-              className={`drop ${over ? "over" : ""}`}
-              onClick={() => inputRef.current?.click()}
-              onDragOver={(e) => { e.preventDefault(); setOver(true); }}
-              onDragLeave={() => setOver(false)}
-              onDrop={(e) => { e.preventDefault(); setOver(false); if (e.dataTransfer.files[0]) setFile(e.dataTransfer.files[0]); }}
-            >
-              <input ref={inputRef} type="file" accept=".xlsx,.xls" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
-              {file ? <strong>{file.name}</strong> : <span>Drop the roster .xlsx here, or click to choose</span>}
-              <div className="small muted">Sheets: <code>Creators</code> and <code>Invitations</code> (an optional <code>Replies</code> sheet plays creator replies for a test run)</div>
-            </div>
-            <div className="row" style={{ marginTop: 12, justifyContent: "space-between" }}>
-              <label className="chk"><input type="checkbox" checked={fast} onChange={(e) => setFast(e.target.checked)} /> Fast-forward the clock (settle silent creators now)</label>
-              <div className="row">
-                <a className="btn" href="/api/template">Template</a>
-                <a className="btn" href="/api/template?demo=1">Demo roster</a>
-                <button className="btn primary" disabled={!file || busy} onClick={upload}>{busy ? "Working…" : "Upload & start outreach"}</button>
-              </div>
-            </div>
-          </section>
+      <div className="page">
+        <div className="page-head">
+          <div>
+            <div className="eyebrow">Campaign outreach</div>
+            <h1>{view && !showUpload ? view.invitations[0]?.campaign ?? view.file_name : "Lock creator deals in a day"}</h1>
+            <p className="lede">
+              {view && !showUpload
+                ? "Every invitation below is handled within the approved fee range. You'll get one summary email when they're all settled."
+                : "Upload the roster. Glowleaf invites each creator, negotiates within the approved fee, escalates what needs your call, and reports back once."}
+            </p>
+          </div>
+          <div className="btn-row">
+            <a className="btn" href="/api/template"><Icon name="download" />Template</a>
+            <a className="btn" href="/api/template?demo=1"><Icon name="sheet" />Demo roster</a>
+            {view && !showUpload && <button className="btn primary" onClick={newUpload}><Icon name="plus" />New upload</button>}
+          </div>
+        </div>
 
-          {err && (
-            <section className="card">
-              <div className="alert bad"><strong>{err.error}</strong></div>
-              {err.errors && err.errors.length > 0 && (
-                <ul className="errors">
-                  {err.errors.map((p, i) => (
-                    <li key={i}><strong>{p.sheet}{p.row ? `, row ${p.row}` : ""}:</strong> {p.message}</li>
-                  ))}
-                </ul>
-              )}
-              <p className="small muted">
-                {err.manager_notified?.length ? `The manager was emailed these problems (${err.manager_notified.join(", ")}). ` : ""}
-                No email was sent to any creator.
-              </p>
-            </section>
-          )}
+        <div className="layout">
+          <main className="stack">
+            {showUpload && (
+              <section className="panel upload" aria-label="Upload roster">
+                <div className="upload-main">
+                  {file ? (
+                    <div className="file-chip">
+                      <span className="ficon"><Icon name="sheet" size={18} /></span>
+                      <div style={{ minWidth: 0, flex: 1 }}>
+                        <div className="fname">{file.name}</div>
+                        <div className="fmeta">{fmtSize(file.size)} · ready to upload</div>
+                      </div>
+                      <button className="btn ghost sm icon" onClick={() => setFile(null)} aria-label="Remove file"><Icon name="x" size={14} /></button>
+                    </div>
+                  ) : (
+                    <div
+                      className={`drop ${over ? "over" : ""}`}
+                      role="button"
+                      tabIndex={0}
+                      onClick={() => inputRef.current?.click()}
+                      onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && inputRef.current?.click()}
+                      onDragOver={(e) => { e.preventDefault(); setOver(true); }}
+                      onDragLeave={() => setOver(false)}
+                      onDrop={(e) => { e.preventDefault(); setOver(false); if (e.dataTransfer.files[0]) { setFile(e.dataTransfer.files[0]); setErr(null); } }}
+                    >
+                      <div className="drop-icon"><Icon name="upload" size={20} /></div>
+                      <div className="drop-title">Drop the roster here, or browse</div>
+                      <div className="drop-hint">Excel workbook (.xlsx) with Creators and Invitations sheets</div>
+                    </div>
+                  )}
+                  <input ref={inputRef} type="file" accept=".xlsx,.xls" onChange={(e) => { setFile(e.target.files?.[0] ?? null); setErr(null); e.target.value = ""; }} />
+                  <div className="upload-actions">
+                    <label className="check">
+                      <input type="checkbox" checked={fast} onChange={(e) => setFast(e.target.checked)} />
+                      Fast-forward the clock (test mode)
+                    </label>
+                    <div className="btn-row">
+                      {view && <button className="btn ghost" onClick={() => setShowUpload(false)}>Cancel</button>}
+                      <button className="btn primary" disabled={!file || busy === "upload"} onClick={upload}>
+                        {busy === "upload" ? <Icon name="loader" className="spin" /> : <Icon name="send" />}
+                        {busy === "upload" ? "Validating…" : "Start outreach"}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+                <aside className="upload-side">
+                  <div className="panel-title">What happens next</div>
+                  <ol className="steps">
+                    <li><span className="step-n">1</span><div><b>File is checked first</b>If anything is missing or doesn&apos;t add up, you&apos;re told what. No creator is contacted.</div></li>
+                    <li><span className="step-n">2</span><div><b>Creators are invited</b>Each one is offered their standard fee by email.</div></li>
+                    <li><span className="step-n">3</span><div><b>Replies are negotiated</b>Within the approved maximum, never above it. Exclusivity and ad-usage requests come to you.</div></li>
+                    <li><span className="step-n">4</span><div><b>One summary, within two hours</b>Every creator confirmed or clearly accounted for.</div></li>
+                  </ol>
+                </aside>
+              </section>
+            )}
 
-          {view && (
-            <>
-              <section className="card">
-                <div className="row" style={{ justifyContent: "space-between" }}>
-                  <h2 style={{ margin: 0 }}>2. Outreach · {view.file_name}</h2>
-                  <span className={`badge ${view.status === "COMPLETE" ? "b-CONFIRMED" : "b-INVITED"}`}>{view.status === "COMPLETE" ? "Complete" : "In progress"}</span>
-                </div>
-                <div className="small muted">Campaign <code>{view.campaign_id}</code> · campaign clock: {elapsed} min since upload (everything settles by 110 min)</div>
-                {warnings.length > 0 && <div className="alert warn small" style={{ marginTop: 10 }}>{warnings.map((w, i) => <div key={i}>⚠ {w}</div>)}</div>}
-                <div className="stats">
-                  {Object.entries(view.counts).map(([k, v]) => <span key={k} className={`badge b-${k}`}>{k.replace(/_/g, " ")}: {v}</span>)}
-                </div>
-                {view.status !== "COMPLETE" && (
-                  <div className="row" style={{ marginBottom: 10 }}>
-                    <button className="btn" disabled={busy} onClick={() => advance(30)}>Skip ahead 30 min</button>
-                    <button className="btn" disabled={busy} onClick={() => advance()}>Settle everything now</button>
-                    <button className="btn" disabled={busy} onClick={() => load(view.campaign_id)}>Refresh</button>
+            {err && <UploadErrorPanel err={err} />}
+
+            {view && !showUpload && (
+              <>
+                {warnings.length > 0 && (
+                  <div className="alert warn">
+                    <Icon name="alert" size={18} />
+                    <div>
+                      <div className="alert-title">Started, with {warnings.length} note{warnings.length === 1 ? "" : "s"}</div>
+                      {warnings.map((w, i) => <div className="alert-body" key={i}>{w}</div>)}
+                    </div>
                   </div>
                 )}
-                <div className="table-scroll">
-                  <table>
-                    <thead><tr><th>Invite</th><th>Creator</th><th>Std / Max</th><th>Status</th><th>Fee</th><th>What happened</th></tr></thead>
-                    <tbody>
-                      {view.invitations.map((i) => (
-                        <FragmentRow key={i.invite_id} i={i} open={open === i.invite_id} onToggle={() => { setOpen(open === i.invite_id ? null : i.invite_id); setDraft(""); }}
-                          draft={draft} setDraft={setDraft} busy={busy} onSend={() => sendReply(i.invite_id)} />
-                      ))}
-                    </tbody>
-                  </table>
+                <CampaignHeader view={view} busy={busy} onAdvance={advance} onRefresh={() => load(view.campaign_id)} />
+                <InvitationsTable view={view} openId={openId} onOpen={setOpenId} />
+                <div className="split">
+                  <SummaryPanel view={view} onCopy={() => toast({ title: "Summary copied" })} />
+                  <OutboxPanel emails={view.emails} tab={tab} setTab={setTab} />
                 </div>
-                <p className="small muted">Click a row to see the thread and reply as that creator.</p>
-              </section>
+              </>
+            )}
+          </main>
 
-              <section className="card">
-                <h2>3. Manager summary</h2>
-                {view.summary ? (
-                  <>
-                    <div className="small muted" style={{ marginBottom: 6 }}>Subject: <strong>{view.summary.subject}</strong></div>
-                    <pre className="summary">{view.summary.text}</pre>
-                  </>
-                ) : (
-                  <p className="muted">Sent automatically once every invitation is confirmed, declined, escalated or marked no response.</p>
-                )}
-              </section>
-
-              <section className="card">
-                <h2>Outbox ({view.emails.length})</h2>
-                <div className="tabs">
-                  {(["all", "manager", "creators"] as const).map((t) => (
-                    <button key={t} className={`btn ${tab === t ? "on" : ""}`} onClick={() => setTab(t)}>{t === "all" ? "All" : t === "manager" ? "To manager" : "To creators"}</button>
-                  ))}
+          <aside className="stack">
+            <section className="panel">
+              <div className="panel-head"><h3 className="panel-title">Recent campaigns</h3><span className="faint" style={{ fontSize: 12 }}>{list.length}</span></div>
+              {list.length === 0 ? (
+                <div className="empty"><div className="ic"><Icon name="inbox" /></div>No campaigns yet</div>
+              ) : (
+                <div className="rail-list">
+                  {list.map((c) => {
+                    const total = Object.values(c.counts).reduce((a, b) => a + b, 0);
+                    return (
+                      <button key={c.campaign_id} className={`rail-item ${view?.campaign_id === c.campaign_id && !showUpload ? "on" : ""}`} onClick={() => select(c.campaign_id)}>
+                        <span className={`dot ${c.status === "COMPLETE" ? "d-CONFIRMED" : "d-OPEN"}`} />
+                        <span className="ri-main">
+                          <span className="ri-name" style={{ display: "block" }}>{c.file_name}</span>
+                          <span className="ri-meta">{dateTime(c.created_at)} · {total} invite{total === 1 ? "" : "s"}</span>
+                        </span>
+                        <Icon name="chevron" size={14} className="chev" />
+                      </button>
+                    );
+                  })}
                 </div>
-                {emails.map((e) => (
-                  <details key={e.id} className="email">
-                    <summary>
-                      <span className="subj">{e.subject}</span>
-                      <span className="small muted">to {e.to} · {new Date(e.at).toLocaleTimeString()} · {e.delivery}{e.delivery_note ? ` (${e.delivery_note})` : ""}</span>
-                    </summary>
-                    <pre>{e.body}</pre>
-                  </details>
-                ))}
-              </section>
-            </>
-          )}
-        </main>
+              )}
+            </section>
 
-        <aside>
-          <section className="card">
-            <h2>Recent campaigns</h2>
-            {list.length === 0 && <p className="small muted">None yet.</p>}
-            {list.map((c) => (
-              <a key={c.campaign_id} href={`?c=${c.campaign_id}`} className={`camp ${view?.campaign_id === c.campaign_id ? "on" : ""}`}
-                onClick={(e) => { e.preventDefault(); select(c.campaign_id); }}>
-                <div className="small"><strong>{c.file_name}</strong></div>
-                <div className="small muted">{new Date(c.created_at).toLocaleString()} · {c.status === "COMPLETE" ? "complete" : "in progress"}</div>
-              </a>
-            ))}
-          </section>
-          <section className="card small">
-            <h2>Rules the system follows</h2>
-            <ul style={{ paddingLeft: 18, margin: 0 }}>
-              <li>Offer the standard fee on file.</li>
-              <li>Agree to any ask up to the approved max.</li>
-              <li>Above max: offer the max once, never more; then a polite no.</li>
-              <li>Exclusivity / ad usage not in the brief → <code>ESCALATION [INV-…]</code> to the manager.</li>
-              <li>Unclear → ask once; still unclear → no.</li>
-              <li>Silent → one reminder at 30 min; then no response at 60 min.</li>
-              <li>"Don't email me" is always honoured.</li>
-              <li>Bad file → manager is told, no creator is emailed.</li>
-            </ul>
-          </section>
-          <section className="card small">
-            <h2>API</h2>
-            <div><code>POST /api/campaigns</code> roster .xlsx (field <code>file</code>) or JSON</div>
-            <div><code>POST /api/campaigns/:id/replies</code> <code>{"{invite_id, body}"}</code></div>
-            <div><code>POST /api/campaigns/:id/advance</code> <code>{"{minutes}"}</code></div>
-            <div><code>GET /api/campaigns/:id</code> · <code>/summary</code></div>
-            <div style={{ marginTop: 6 }}>Details in the <a href="https://github.com/amitharaog/glowleaf#api">README</a>.</div>
-          </section>
-        </aside>
+            <section className="panel">
+              <div className="panel-head"><h3 className="panel-title"><Icon name="shield" size={15} />Negotiation policy</h3></div>
+              <ul className="policy">
+                <li><Icon name="check" size={14} />Every creator is offered the standard fee on file.</li>
+                <li><Icon name="check" size={14} />Asks up to the approved maximum are agreed.</li>
+                <li><Icon name="check" size={14} />Above the maximum: one offer at the maximum, then a polite no.</li>
+                <li><Icon name="check" size={14} />Exclusivity or ad-usage requests not in the brief are escalated to you.</li>
+                <li><Icon name="check" size={14} />Unclear replies get one clarification, then count as a no.</li>
+                <li><Icon name="check" size={14} />Silence: one reminder at 30 min, closed at 60 min.</li>
+                <li><Icon name="check" size={14} />&ldquo;Don&apos;t email me&rdquo; is always honoured.</li>
+              </ul>
+            </section>
+
+            <section className="panel">
+              <div className="panel-head"><h3 className="panel-title"><Icon name="code" size={15} />API</h3></div>
+              <div className="api">
+                <div>Upload a roster (multipart field <span className="mono">file</span>)<code>POST /api/campaigns</code></div>
+                <div>Creator reply<code>POST /api/campaigns/:id/replies</code></div>
+                <div>Advance the clock<code>POST /api/campaigns/:id/advance</code></div>
+                <div>Status and summary<code>GET /api/campaigns/:id</code></div>
+              </div>
+              <div className="panel-foot"><a href="https://github.com/amitharaog/glowleaf#api" target="_blank" rel="noreferrer">Full reference in the README →</a></div>
+            </section>
+          </aside>
+        </div>
       </div>
+
+      {opened && view && (
+        <ThreadDrawer
+          inv={opened}
+          busy={busy === "reply"}
+          onClose={() => setOpenId(null)}
+          onSend={(body) => sendReply(opened.invite_id, body)}
+        />
+      )}
+
+      <div className="toasts" aria-live="polite">
+        {toasts.map((t) => (
+          <div key={t.id} className={`toast ${t.err ? "err" : ""}`}>
+            <Icon name={t.err ? "alert" : "check"} size={16} style={{ marginTop: 2, flex: "none" }} />
+            <div><b>{t.title}</b>{t.body && <span style={{ opacity: 0.8 }}>{t.body}</span>}</div>
+          </div>
+        ))}
+      </div>
+    </>
+  );
+}
+
+// ---------- sections ----------
+
+function UploadErrorPanel({ err }: { err: UploadError }) {
+  return (
+    <section className="panel">
+      <div className="alert bad" style={{ borderRadius: "14px 14px 0 0", border: 0 }}>
+        <Icon name="alert" size={18} style={{ flex: "none", marginTop: 1 }} />
+        <div>
+          <div className="alert-title">{err.error}</div>
+          <div className="alert-body">
+            No email was sent to any creator.
+            {err.manager_notified?.length ? ` The manager (${err.manager_notified.join(", ")}) has been emailed this list.` : ""}
+          </div>
+        </div>
+      </div>
+      {err.errors && err.errors.length > 0 && (
+        <div className="table-wrap">
+          <table className="grid problems" style={{ minWidth: 0 }}>
+            <thead><tr><th>Sheet</th><th>Row</th><th>Problem</th></tr></thead>
+            <tbody>
+              {err.errors.map((p, i) => (
+                <tr key={i} style={{ cursor: "default" }}>
+                  <td style={{ whiteSpace: "nowrap" }}>{p.sheet}</td>
+                  <td className="num muted">{p.row ?? "–"}</td>
+                  <td>{p.message}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function CampaignHeader({ view, busy, onAdvance, onRefresh }: { view: View; busy: string | null; onAdvance: (m?: number) => void; onRefresh: () => void }) {
+  const done = view.status === "COMPLETE";
+  const elapsed = Math.max(0, Math.round((Date.parse(view.clock) - Date.parse(view.created_at)) / 60000));
+  const pct = done ? 100 : Math.min(100, (elapsed / WINDOW_MIN) * 100);
+  const c = view.counts;
+  const open = OPEN.reduce((a, k) => a + (c[k] ?? 0), 0);
+  const committed = view.invitations.reduce((a, i) => a + (i.status === "CONFIRMED" && i.fee ? i.fee : 0), 0);
+  const kpis: { key: string; label: string; value: number | string; note?: string }[] = [
+    { key: "CONFIRMED", label: "Confirmed", value: c.CONFIRMED ?? 0, note: committed ? `${inr(committed)} committed` : undefined },
+    { key: "ESCALATED", label: "Needs your call", value: c.ESCALATED ?? 0 },
+    { key: "DECLINED", label: "Declined", value: c.DECLINED ?? 0 },
+    { key: "NO_RESPONSE", label: "No response", value: c.NO_RESPONSE ?? 0 },
+    { key: "OPEN", label: "In progress", value: open },
+  ];
+  return (
+    <section className="panel">
+      <div className="camp-head">
+        <div>
+          <div className="camp-title">
+            <h2>Outreach progress</h2>
+            <span className={`badge ${done ? "b-COMPLETE" : "b-OPEN"}`}><span className={`dot ${done ? "d-CONFIRMED" : "d-OPEN"}`} />{done ? "Complete" : "In progress"}</span>
+          </div>
+          <div className="camp-meta">
+            <span><Icon name="sheet" size={13} />{view.file_name}</span>
+            <span><Icon name="hash" size={13} /><span className="mono">{view.campaign_id}</span></span>
+            <span><Icon name="calendar" size={13} />Uploaded {dateTime(view.created_at)}</span>
+            <span><Icon name="mail" size={13} />{view.emails.length} emails</span>
+          </div>
+        </div>
+        {!done && (
+          <div className="btn-row">
+            <button className="btn ghost icon" onClick={onRefresh} aria-label="Refresh" title="Refresh"><Icon name="refresh" /></button>
+            <button className="btn" disabled={!!busy} onClick={() => onAdvance(30)} title="Move the campaign clock forward 30 minutes">
+              {busy === "skip" ? <Icon name="loader" className="spin" /> : <Icon name="clock" />}Skip 30 min
+            </button>
+            <button className="btn primary" disabled={!!busy} onClick={() => onAdvance()} title="Run the clock until every invitation is settled">
+              {busy === "settle" ? <Icon name="loader" className="spin" /> : <Icon name="forward" />}Settle now
+            </button>
+          </div>
+        )}
+      </div>
+      <div className="clock">
+        <div className="clock-bar"><div className="clock-fill" style={{ width: `${pct}%` }} /></div>
+        <div className="clock-labels">
+          <span>{done ? `Settled ${view.emails.find((e) => e.kind === "summary") ? `at ${time(view.emails.filter((e) => e.kind === "summary").at(-1)!.at)}` : ""}` : `${elapsed} min elapsed`}</span>
+          <span>2-hour window</span>
+        </div>
+      </div>
+      <div className="kpis">
+        {kpis.map((k) => (
+          <div className="kpi" key={k.key}>
+            <div className="kpi-label"><span className={`dot d-${k.key}`} />{k.label}</div>
+            <div className="kpi-value num">{k.value}</div>
+            <div className="kpi-note">{k.note ?? " "}</div>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function FeeRange({ i }: { i: Inv }) {
+  const span = Math.max(1, i.max_fee - i.standard_fee);
+  const value = i.status === "CONFIRMED" && i.fee !== null ? i.fee : i.current_offer;
+  const pos = Math.min(100, Math.max(0, ((value - i.standard_fee) / span) * 100));
+  return (
+    <div className={`range ${i.status === "CONFIRMED" ? "ok" : OPEN.includes(i.status) ? "" : "idle"}`} title={`Standard ${inr(i.standard_fee)} · approved max ${inr(i.max_fee)}`}>
+      <div className="range-track">
+        <div className="range-fill" style={{ width: `${pos}%` }} />
+        <div className="range-pin" style={{ left: `${pos}%` }} />
+      </div>
+      <div className="range-labels num"><span>{inr(i.standard_fee)}</span><span>{inr(i.max_fee)}</span></div>
     </div>
   );
 }
 
-function FragmentRow({ i, open, onToggle, draft, setDraft, busy, onSend }: {
-  i: Inv; open: boolean; onToggle: () => void; draft: string; setDraft: (s: string) => void; busy: boolean; onSend: () => void;
-}) {
-  const live = OPEN.includes(i.status);
+function InvitationsTable({ view, openId, onOpen }: { view: View; openId: string | null; onOpen: (id: string) => void }) {
   return (
-    <>
-      <tr className="inv" onClick={onToggle}>
-        <td><strong>{i.invite_id}</strong></td>
-        <td>{i.creator_name}<div className="small muted">{i.creator_email}</div></td>
-        <td className="small">{inr(i.standard_fee)} / {inr(i.max_fee)}</td>
-        <td><span className={`badge b-${i.status}`}>{i.status.replace(/_/g, " ")}</span></td>
-        <td>{i.fee !== null ? inr(i.fee) : "–"}</td>
-        <td className="small">{i.reason}</td>
-      </tr>
-      {open && (
-        <tr>
-          <td colSpan={6}>
-            {i.history.map((h, k) => (
-              <div key={k} className={`msg ${h.from}`}>
-                <div className="small muted">{h.from === "creator" ? "Creator replied" : `Glowleaf (${h.action})`} · {new Date(h.at).toLocaleTimeString()}</div>
-                {h.text}
+    <section className="panel">
+      <div className="panel-head">
+        <div>
+          <h3 className="panel-title">Invitations</h3>
+          <div className="panel-sub">Select a creator to see the thread or reply on their behalf.</div>
+        </div>
+      </div>
+      <div className="table-wrap">
+        <table className="grid">
+          <thead>
+            <tr>
+              <th>Invite</th>
+              <th>Creator</th>
+              <th>Status</th>
+              <th>Fee range</th>
+              <th className="r">Agreed fee</th>
+              <th>Latest</th>
+              <th aria-label="Open" />
+            </tr>
+          </thead>
+          <tbody>
+            {view.invitations.map((i) => (
+              <tr
+                key={i.invite_id}
+                className={openId === i.invite_id ? "sel" : ""}
+                onClick={() => onOpen(i.invite_id)}
+                tabIndex={0}
+                onKeyDown={(e) => e.key === "Enter" && onOpen(i.invite_id)}
+              >
+                <td><span className="inv-id">{i.invite_id}</span></td>
+                <td>
+                  <div className="who">
+                    <span className="avatar">{initials(i.creator_name || i.creator_email)}</span>
+                    <div style={{ minWidth: 0 }}>
+                      <div className="who-name">{i.creator_name || "—"}</div>
+                      <div className="who-mail">{i.creator_email}</div>
+                    </div>
+                  </div>
+                </td>
+                <td><Badge status={i.status} /></td>
+                <td><FeeRange i={i} /></td>
+                <td className="r num" style={{ fontWeight: 600 }}>{i.fee !== null ? inr(i.fee) : <span className="faint">—</span>}</td>
+                <td><div className="reason" title={i.reason}>{i.reason}</div></td>
+                <td className="r"><Icon name="chevron" className="chev" /></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
+
+function SummaryPanel({ view, onCopy }: { view: View; onCopy: () => void }) {
+  const summaries = view.emails.filter((e) => e.kind === "summary");
+  const last = summaries.at(-1);
+  return (
+    <section className="panel">
+      <div className="panel-head">
+        <div>
+          <h3 className="panel-title"><Icon name="mail" size={15} />Manager summary</h3>
+          <div className="panel-sub">Sent once every invitation is settled</div>
+        </div>
+        {view.summary && (
+          <button className="btn sm" onClick={() => { navigator.clipboard?.writeText(view.summary!.text); onCopy(); }}>
+            <Icon name="copy" size={13} />Copy
+          </button>
+        )}
+      </div>
+      {view.summary ? (
+        <>
+          <dl className="mail-head">
+            <dt>Subject</dt><dd><strong>{view.summary.subject}</strong></dd>
+            <dt>To</dt><dd>{summaries.map((s) => s.to).join(", ")}</dd>
+            {last && (<><dt>Sent</dt><dd>{dateTime(last.at)}</dd></>)}
+          </dl>
+          <div>
+            {view.invitations.map((i, k) => (
+              <div className="sum-line" key={i.invite_id}>
+                <span className="mono" style={{ fontSize: 12.5 }}>{view.summary!.lines[k]}</span>
+                <span />
+                <Badge status={i.status} />
               </div>
             ))}
-            <div style={{ marginTop: 10 }}>
-              <textarea placeholder={live ? `Type ${i.creator_name || "the creator"}'s reply…` : "This invitation is settled; further replies are recorded but change nothing."} value={draft} onChange={(e) => setDraft(e.target.value)} />
-              <div className="row" style={{ marginTop: 6 }}>
-                <button className="btn primary" disabled={busy || !draft.trim()} onClick={onSend}>Send as creator</button>
-              </div>
-            </div>
-          </td>
-        </tr>
+          </div>
+        </>
+      ) : (
+        <div className="empty">
+          <div className="ic"><Icon name="clock" /></div>
+          Waiting on {view.invitations.filter((i) => OPEN.includes(i.status)).length} invitation(s).
+          <br />The summary goes out automatically when they&apos;re settled.
+        </div>
       )}
+    </section>
+  );
+}
+
+function OutboxPanel({ emails, tab, setTab }: { emails: Email[]; tab: "all" | "manager" | "creators"; setTab: (t: "all" | "manager" | "creators") => void }) {
+  const shown = useMemo(
+    () =>
+      emails
+        .filter((e) => (tab === "all" ? true : tab === "manager" ? MANAGER_KINDS.includes(e.kind) : !MANAGER_KINDS.includes(e.kind)))
+        .slice()
+        .reverse(),
+    [emails, tab],
+  );
+  return (
+    <section className="panel">
+      <div className="panel-head">
+        <div>
+          <h3 className="panel-title"><Icon name="inbox" size={15} />Outbox</h3>
+          <div className="panel-sub">{emails.length} emails · newest first</div>
+        </div>
+        <div className="seg" role="tablist">
+          {(["all", "manager", "creators"] as const).map((t) => (
+            <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? "on" : ""} onClick={() => setTab(t)}>
+              {t === "all" ? "All" : t === "manager" ? "Manager" : "Creators"}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="log">
+        {shown.length === 0 && <div className="empty">Nothing here yet.</div>}
+        {shown.map((e) => (
+          <details key={e.id} className="log-item">
+            <summary>
+              <span className="log-subj">{e.subject}</span>
+              <span className="log-time">{time(e.at)}</span>
+              <span className="log-meta">
+                <span className={`tag ${MANAGER_KINDS.includes(e.kind) ? "mgr" : ""}`}>{KIND[e.kind] ?? e.kind}</span>
+                <span className="to">to {e.to}</span>
+                {e.delivery !== "simulated" && <span className="faint">· {e.delivery}</span>}
+              </span>
+            </summary>
+            <pre>{e.body}</pre>
+          </details>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function ThreadDrawer({ inv, busy, onClose, onSend }: { inv: Inv; busy: boolean; onClose: () => void; onSend: (body: string) => Promise<boolean> }) {
+  const [draft, setDraft] = useState("");
+  const live = OPEN.includes(inv.status);
+  const endRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    endRef.current?.scrollIntoView({ block: "end" });
+  }, [inv.history.length]);
+  async function submit() {
+    if (await onSend(draft)) setDraft("");
+  }
+  return (
+    <>
+      <div className="scrim" onClick={onClose} />
+      <aside className="drawer" role="dialog" aria-label={`Thread with ${inv.creator_name}`}>
+        <div className="drawer-head">
+          <span className="avatar lg">{initials(inv.creator_name || inv.creator_email)}</span>
+          <div className="grow">
+            <div className="drawer-name">{inv.creator_name || inv.creator_email}</div>
+            <div className="muted" style={{ fontSize: 12.5 }}>{inv.creator_email} · <span className="mono">{inv.invite_id}</span></div>
+            <div style={{ marginTop: 8 }}><Badge status={inv.status} /></div>
+          </div>
+          <button className="btn ghost icon" onClick={onClose} aria-label="Close"><Icon name="x" /></button>
+        </div>
+        <div className="terms">
+          <div><span>Standard</span><b className="num">{inr(inv.standard_fee)}</b></div>
+          <div><span>Approved max</span><b className="num">{inr(inv.max_fee)}</b></div>
+          <div><span>On the table</span><b className="num">{inr(inv.fee ?? inv.current_offer)}</b></div>
+          <div><span>Agreed</span><b className="num">{inv.fee !== null ? inr(inv.fee) : "—"}</b></div>
+        </div>
+        <div className="decision"><Icon name="shield" size={14} style={{ flex: "none", marginTop: 2, color: "var(--accent-2)" }} />{inv.reason}</div>
+        <div className="thread">
+          {inv.history.map((h, k) => {
+            const me = h.from === "system";
+            const [subject, ...rest] = h.text.split("\n\n");
+            return (
+              <div key={k} className={`bubble ${me ? "me" : "them"}`}>
+                <div className="bubble-meta">
+                  {me ? <>Glowleaf · {KIND[h.action ?? ""] ?? h.action}</> : <>{inv.creator_name?.split(" ")[0] || "Creator"}</>}
+                  <span>· {time(h.at)}</span>
+                </div>
+                <div className="bubble-body">
+                  {me ? (<><div className="bubble-subj">{subject}</div>{rest.join("\n\n")}</>) : h.text}
+                </div>
+              </div>
+            );
+          })}
+          <div ref={endRef} />
+        </div>
+        {live ? (
+          <div className="composer">
+            <div className="quick">
+              {QUICK.map((q) => <button key={q} className="chip" onClick={() => setDraft(q)}>{q}</button>)}
+            </div>
+            <textarea
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              onKeyDown={(e) => (e.metaKey || e.ctrlKey) && e.key === "Enter" && submit()}
+              placeholder={`Write ${inv.creator_name?.split(" ")[0] || "the creator"}'s reply…`}
+            />
+            <div className="composer-foot">
+              <span>Simulates an email reply from the creator · ⌘/Ctrl + Enter to send</span>
+              <button className="btn primary" disabled={busy || !draft.trim()} onClick={submit}>
+                {busy ? <Icon name="loader" className="spin" /> : <Icon name="send" />}Send reply
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="composer" style={{ fontSize: 12.5, color: "var(--muted)", display: "flex", gap: 8, alignItems: "center" }}>
+            <Icon name="check" size={14} />This invitation is settled. Any further replies are logged but don&apos;t change the outcome.
+          </div>
+        )}
+      </aside>
     </>
   );
 }
