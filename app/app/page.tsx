@@ -56,6 +56,35 @@ const time = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: "nume
 const dateTime = (iso: string) => new Date(iso).toLocaleString([], { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 const fmtSize = (b: number) => (b < 1024 ? `${b} B` : b < 1048576 ? `${(b / 1024).toFixed(1)} KB` : `${(b / 1048576).toFixed(1)} MB`);
 
+// Floating isometric stack: roster → creator reply → summary.
+function LayerStack() {
+  return (
+    <div className="layers" aria-hidden>
+      <div className="layers-rig">
+        <div className="layer l1">
+          <div className="l-title"><Icon name="sheet" size={11} />roster.xlsx</div>
+          {[0, 1, 2, 3].map((r) => (
+            <div key={r} className="l-row"><i /><i /><i /><i /></div>
+          ))}
+        </div>
+        <div className="layer l2">
+          <div className="l-msg">
+            <img src="/creators/c01.jpg" alt="" width={28} height={28} />
+            <div><b>@riya.glows</b><span>Could you do ₹12,000?</span></div>
+          </div>
+          <div className="l-chip ok">Confirmed · ₹12,000</div>
+        </div>
+        <div className="layer l3">
+          <div className="l-title"><Icon name="mail" size={11} />Creator outreach summary</div>
+          <div className="l-line"><span>INV-001</span><em className="ok">CONFIRMED</em></div>
+          <div className="l-line"><span>INV-002</span><em className="bad">DECLINED</em></div>
+          <div className="l-line"><span>INV-004</span><em className="warn">ESCALATED</em></div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 // Pointer-driven 3D tilt for raised tiles.
 function tilt(e: React.PointerEvent<HTMLElement>) {
   const el = e.currentTarget;
@@ -93,6 +122,7 @@ export default function Home() {
   const [openId, setOpenId] = useState<string | null>(null);
   const [tab, setTab] = useState<"all" | "manager" | "creators">("all");
   const [list, setList] = useState<CampaignRow[]>([]);
+  const [showAll, setShowAll] = useState(false);
   const [health, setHealth] = useState<Health | null>(null);
   const [toasts, setToasts] = useState<Toast[]>([]);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -250,7 +280,8 @@ export default function Home() {
   const opened = view?.invitations.find((i) => i.invite_id === openId) ?? null;
 
   return (
-    <>
+    <div className="console">
+      <div className="console-frame">
       <header className="appbar">
         <div className="appbar-in">
           <a className="brand" href="/">
@@ -282,7 +313,8 @@ export default function Home() {
                 : "Upload the roster. Glowleaf invites each creator, negotiates within the approved fee, escalates what needs your call, and reports back once."}
             </p>
           </div>
-          <div className="btn-row">
+          <LayerStack />
+          <div className="btn-row head-actions">
             <a className="btn" href="/api/template?demo=1"><Icon name="sheet" />Demo roster</a>
             {view && !showUpload && <button className="btn primary" onClick={newUpload}><Icon name="plus" />New upload</button>}
           </div>
@@ -291,7 +323,7 @@ export default function Home() {
         <div className="layout">
           <main className="stack">
             {showUpload && (
-              <section className="panel upload" aria-label="Upload roster">
+              <section className="panel upload slab-tilt" aria-label="Upload roster" onPointerMove={tilt} onPointerLeave={untilt}>
                 <div className="upload-main">
                   {file ? (
                     <div className="file-chip">
@@ -391,7 +423,7 @@ export default function Home() {
                 <div className="empty"><div className="ic"><Icon name="inbox" /></div>No campaigns yet</div>
               ) : (
                 <div className="rail-list">
-                  {list.map((c) => {
+                  {(showAll ? list : list.slice(0, 5)).map((c) => {
                     const total = Object.values(c.counts).reduce((a, b) => a + b, 0);
                     return (
                       <button key={c.campaign_id} className={`rail-item ${view?.campaign_id === c.campaign_id && !showUpload ? "on" : ""}`} onClick={() => select(c.campaign_id)}>
@@ -404,6 +436,11 @@ export default function Home() {
                       </button>
                     );
                   })}
+                  {list.length > 5 && (
+                    <button className="btn ghost sm show-all" onClick={() => setShowAll(!showAll)}>
+                      {showAll ? "Show fewer" : `Show all ${list.length}`}
+                    </button>
+                  )}
                 </div>
               )}
             </section>
@@ -433,6 +470,7 @@ export default function Home() {
           </aside>
         </div>
       </div>
+      </div>
 
       {opened && view && (
         <ThreadDrawer
@@ -453,7 +491,7 @@ export default function Home() {
           </div>
         ))}
       </div>
-    </>
+    </div>
   );
 }
 
