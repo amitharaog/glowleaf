@@ -1,5 +1,7 @@
 # Glowleaf · Creator Outreach
 
+**Live app:** https://glowleaf-eta.vercel.app
+
 Glowleaf's brand manager uploads one Excel roster for a campaign. The app then:
 
 1. **Validates the file.** If anything is wrong (a missing sheet, an invitation for a creator who isn't on the list, a creator with no email, an invitation with no manager email, bad fees, duplicate IDs, bad dates), the manager is told exactly what's wrong and **no creator is emailed**.
