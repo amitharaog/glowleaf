@@ -9,10 +9,13 @@ type Hist = { at: string; from: "system" | "creator"; text: string; action?: str
 type Inv = {
   invite_id: string; creator_name: string; creator_email: string; campaign: string; status: string; fee: number | null;
   standard_fee: number; max_fee: number; current_offer: number; reason: string; history: Hist[];
+  manager_decision: { decision: "approved" | "declined"; fee: number | null; note: string; at: string } | null;
 };
 type View = {
   campaign_id: string; file_name: string; created_at: string; clock: string; status: string;
-  counts: Record<string, number>; invitations: Inv[]; summary: { subject: string; lines: string[]; text: string } | null; emails: Email[];
+  counts: Record<string, number>; invitations: Inv[];
+  budget: { committed: number; standard_total: number; max_total: number; saved_vs_max: number; over_max_deals: number };
+  awaiting_decision: string[]; summary: { subject: string; lines: string[]; text: string } | null; emails: Email[];
 };
 type Problem = { sheet: string; row: number | null; message: string };
 type UploadError = { error: string; errors?: Problem[]; manager_notified?: string[] };
@@ -190,6 +193,26 @@ export default function Home() {
     }
   }
 
+  async function decide(inviteId: string, decision: "approve" | "decline", fee: number | null, note: string) {
+    if (!view) return false;
+    setBusy("decide");
+    try {
+      const j = await (
+        await fetch(`/api/campaigns/${view.campaign_id}/escalations/${inviteId}`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ decision, fee, note }),
+        })
+      ).json();
+      if (!j.ok) toast({ title: "Decision not saved", body: j.error, err: true });
+      else toast({ title: `${inviteId} · ${decision === "approve" ? "Approved" : "Declined"}`, body: "The creator has been emailed." });
+      await load(view.campaign_id);
+      return Boolean(j.ok);
+    } finally {
+      setBusy(null);
+    }
+  }
+
   async function advance(minutes?: number) {
     if (!view) return;
     setBusy(minutes ? "skip" : "settle");
@@ -322,6 +345,20 @@ export default function Home() {
                     </div>
                   </div>
                 )}
+                {view.awaiting_decision?.length > 0 && (
+                  <div className="alert warn attention">
+                    <Icon name="alert" size={18} style={{ flex: "none", marginTop: 1 }} />
+                    <div style={{ flex: 1 }}>
+                      <div className="alert-title">{view.awaiting_decision.length} request{view.awaiting_decision.length === 1 ? " needs" : "s need"} your decision</div>
+                      <div className="alert-body">Creators asked for terms the brief doesn&apos;t cover. Nothing has been agreed or refused on your behalf.</div>
+                    </div>
+                    <div className="btn-row">
+                      {view.awaiting_decision.map((id) => (
+                        <button key={id} className="btn sm" onClick={() => setOpenId(id)}>Review {id}</button>
+                      ))}
+                    </div>
+                  </div>
+                )}
                 <CampaignHeader view={view} busy={busy} onAdvance={advance} onRefresh={() => load(view.campaign_id)} />
                 <InvitationsTable view={view} openId={openId} onOpen={setOpenId} />
                 <div className="split">
@@ -389,6 +426,8 @@ export default function Home() {
           busy={busy === "reply"}
           onClose={() => setOpenId(null)}
           onSend={(body) => sendReply(opened.invite_id, body)}
+          deciding={busy === "decide"}
+          onDecide={(d, fee, note) => decide(opened.invite_id, d, fee, note)}
         />
       )}
 
@@ -445,10 +484,15 @@ function CampaignHeader({ view, busy, onAdvance, onRefresh }: { view: View; busy
   const pct = done ? 100 : Math.min(100, (elapsed / WINDOW_MIN) * 100);
   const c = view.counts;
   const open = OPEN.reduce((a, k) => a + (c[k] ?? 0), 0);
-  const committed = view.invitations.reduce((a, i) => a + (i.status === "CONFIRMED" && i.fee ? i.fee : 0), 0);
+  const committed = view.budget?.committed ?? 0;
   const kpis: { key: string; label: string; value: number | string; note?: string }[] = [
     { key: "CONFIRMED", label: "Confirmed", value: c.CONFIRMED ?? 0, note: committed ? `${inr(committed)} committed` : undefined },
-    { key: "ESCALATED", label: "Needs your call", value: c.ESCALATED ?? 0 },
+    {
+      key: "ESCALATED",
+      label: "Needs your call",
+      value: view.awaiting_decision?.length ?? c.ESCALATED ?? 0,
+      note: c.ESCALATED ? `${c.ESCALATED} escalated · ${(c.ESCALATED ?? 0) - (view.awaiting_decision?.length ?? 0)} decided` : undefined,
+    },
     { key: "DECLINED", label: "Declined", value: c.DECLINED ?? 0 },
     { key: "NO_RESPONSE", label: "No response", value: c.NO_RESPONSE ?? 0 },
     { key: "OPEN", label: "In progress", value: open },
@@ -492,11 +536,35 @@ function CampaignHeader({ view, busy, onAdvance, onRefresh }: { view: View; busy
           <div className="kpi" key={k.key}>
             <div className="kpi-label"><span className={`dot d-${k.key}`} />{k.label}</div>
             <div className="kpi-value num">{k.value}</div>
-            <div className="kpi-note">{k.note ?? " "}</div>
+            <div className="kpi-note">{k.note ?? "\u00a0"}</div>
           </div>
         ))}
       </div>
+      {view.budget && <BudgetStrip b={view.budget} />}
     </section>
+  );
+}
+
+function BudgetStrip({ b }: { b: View["budget"] }) {
+  const pct = b.max_total ? Math.min(100, (b.committed / b.max_total) * 100) : 0;
+  const stdPct = b.max_total ? Math.min(100, (b.standard_total / b.max_total) * 100) : 0;
+  return (
+    <div className="budget">
+      <div className="budget-top">
+        <div className="budget-title">Budget</div>
+        <div className="budget-figs">
+          <span><b className="num">{inr(b.committed)}</b> committed</span>
+          <span className="muted">of <span className="num">{inr(b.max_total)}</span> approved ceiling</span>
+          {b.saved_vs_max > 0 && <span className="saving"><Icon name="check" size={12} /><span className="num">{inr(b.saved_vs_max)}</span> under max on confirmed deals</span>}
+          <span className="pill-ok"><Icon name="shield" size={12} />{b.over_max_deals === 0 ? "No deal above approved max" : `${b.over_max_deals} above max`}</span>
+        </div>
+      </div>
+      <div className="budget-bar" title={`Standard fees total ${inr(b.standard_total)}`}>
+        <div className="budget-fill" style={{ width: `${pct}%` }} />
+        <div className="budget-mark" style={{ left: `${stdPct}%` }} />
+      </div>
+      <div className="clock-labels"><span>₹0</span><span>Standard total {inr(b.standard_total)} ▲</span><span>{inr(b.max_total)}</span></div>
+    </div>
   );
 }
 
@@ -515,7 +583,23 @@ function FeeRange({ i }: { i: Inv }) {
   );
 }
 
+const FILTERS: { key: string; label: string; match: (s: string) => boolean }[] = [
+  { key: "all", label: "All", match: () => true },
+  { key: "open", label: "In progress", match: (s) => OPEN.includes(s) },
+  { key: "CONFIRMED", label: "Confirmed", match: (s) => s === "CONFIRMED" },
+  { key: "ESCALATED", label: "Escalated", match: (s) => s === "ESCALATED" },
+  { key: "DECLINED", label: "Declined", match: (s) => s === "DECLINED" },
+  { key: "NO_RESPONSE", label: "No response", match: (s) => s === "NO_RESPONSE" },
+];
+
 function InvitationsTable({ view, openId, onOpen }: { view: View; openId: string | null; onOpen: (id: string) => void }) {
+  const [filter, setFilter] = useState("all");
+  const [q, setQ] = useState("");
+  const f = FILTERS.find((x) => x.key === filter) ?? FILTERS[0];
+  const needle = q.trim().toLowerCase();
+  const rows = view.invitations.filter(
+    (i) => f.match(i.status) && (!needle || `${i.invite_id} ${i.creator_name} ${i.creator_email}`.toLowerCase().includes(needle)),
+  );
   return (
     <section className="panel">
       <div className="panel-head">
@@ -523,6 +607,24 @@ function InvitationsTable({ view, openId, onOpen }: { view: View; openId: string
           <h3 className="panel-title">Invitations</h3>
           <div className="panel-sub">Select a creator to see the thread or reply on their behalf.</div>
         </div>
+        <a className="btn sm" href={`/api/campaigns/${view.campaign_id}/export`}><Icon name="download" size={13} />Export CSV</a>
+      </div>
+      <div className="toolbar">
+        <div className="seg" role="tablist" aria-label="Filter by status">
+          {FILTERS.map((x) => {
+            const n = view.invitations.filter((i) => x.match(i.status)).length;
+            if (x.key !== "all" && n === 0) return null;
+            return (
+              <button key={x.key} role="tab" aria-selected={filter === x.key} className={filter === x.key ? "on" : ""} onClick={() => setFilter(x.key)}>
+                {x.label} <span className="faint num">{n}</span>
+              </button>
+            );
+          })}
+        </div>
+        <label className="search">
+          <Icon name="search" size={14} />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search creator or invite" aria-label="Search invitations" />
+        </label>
       </div>
       <div className="table-wrap">
         <table className="grid">
@@ -538,7 +640,10 @@ function InvitationsTable({ view, openId, onOpen }: { view: View; openId: string
             </tr>
           </thead>
           <tbody>
-            {view.invitations.map((i) => (
+            {rows.length === 0 && (
+              <tr style={{ cursor: "default" }}><td colSpan={7}><div className="empty" style={{ padding: 18 }}>No invitations match.</div></td></tr>
+            )}
+            {rows.map((i) => (
               <tr
                 key={i.invite_id}
                 className={openId === i.invite_id ? "sel" : ""}
@@ -558,7 +663,9 @@ function InvitationsTable({ view, openId, onOpen }: { view: View; openId: string
                 </td>
                 <td><Badge status={i.status} /></td>
                 <td><FeeRange i={i} /></td>
-                <td className="r num" style={{ fontWeight: 600 }}>{i.fee !== null ? inr(i.fee) : <span className="faint">—</span>}</td>
+                <td className="r num" style={{ fontWeight: 600 }}>
+                  {i.fee !== null ? inr(i.fee) : i.manager_decision?.decision === "approved" && i.manager_decision.fee ? <span title="Approved by you after escalation">{inr(i.manager_decision.fee)}<span className="faint" style={{ fontWeight: 400 }}> · approved</span></span> : i.manager_decision?.decision === "declined" ? <span className="faint" style={{ fontWeight: 400 }}>you declined</span> : <span className="faint">—</span>}
+                </td>
                 <td><div className="reason" title={i.reason}>{i.reason}</div></td>
                 <td className="r"><Icon name="chevron" className="chev" /></td>
               </tr>
@@ -659,7 +766,53 @@ function OutboxPanel({ emails, tab, setTab }: { emails: Email[]; tab: "all" | "m
   );
 }
 
-function ThreadDrawer({ inv, busy, onClose, onSend }: { inv: Inv; busy: boolean; onClose: () => void; onSend: (body: string) => Promise<boolean> }) {
+function DecisionPanel({ inv, busy, onDecide }: { inv: Inv; busy: boolean; onDecide: (d: "approve" | "decline", fee: number | null, note: string) => Promise<boolean> }) {
+  const asked = [...inv.history].reverse().find((h) => h.from === "creator");
+  const [fee, setFee] = useState(String(inv.current_offer));
+  const [note, setNote] = useState("");
+  const n = Number(fee.replace(/[^0-9.]/g, ""));
+  const over = Number.isFinite(n) && n > inv.max_fee;
+  if (inv.manager_decision) {
+    const d = inv.manager_decision;
+    return (
+      <div className={`decided ${d.decision}`}>
+        <Icon name={d.decision === "approved" ? "check" : "x"} size={14} style={{ flex: "none", marginTop: 2 }} />
+        <div>
+          <b>You {d.decision} this request{d.fee ? ` at ${inr(d.fee)}` : ""}</b> · {dateTime(d.at)}
+          {d.note && <div className="muted">&ldquo;{d.note}&rdquo;</div>}
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div className="decide">
+      <div className="decide-head"><Icon name="alert" size={14} />Your decision is needed</div>
+      {asked && <div className="decide-quote">&ldquo;{asked.text.length > 220 ? asked.text.slice(0, 220) + "…" : asked.text}&rdquo;</div>}
+      <div className="decide-grid">
+        <label>
+          <span>Fee to approve</span>
+          <div className={`money ${over ? "bad" : ""}`}><span>₹</span><input inputMode="numeric" value={fee} onChange={(e) => setFee(e.target.value)} aria-label="Fee to approve" /></div>
+          <small className={over ? "err-text" : "faint"}>{over ? `Above the approved max of ${inr(inv.max_fee)}` : `Up to ${inr(inv.max_fee)} (approved max)`}</small>
+        </label>
+        <label>
+          <span>Note to the creator (optional)</span>
+          <input className="text" value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. 3-month category exclusivity is fine" />
+        </label>
+      </div>
+      <div className="btn-row" style={{ justifyContent: "flex-end" }}>
+        <button className="btn" disabled={busy} onClick={() => onDecide("decline", null, note)}><Icon name="x" size={14} />Decline request</button>
+        <button className="btn primary" disabled={busy || over || !(n > 0)} onClick={() => onDecide("approve", n, note)}>
+          {busy ? <Icon name="loader" className="spin" /> : <Icon name="check" size={14} />}Approve at {Number.isFinite(n) && n > 0 ? inr(n) : "—"}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function ThreadDrawer({ inv, busy, onClose, onSend, deciding, onDecide }: {
+  inv: Inv; busy: boolean; onClose: () => void; onSend: (body: string) => Promise<boolean>;
+  deciding: boolean; onDecide: (d: "approve" | "decline", fee: number | null, note: string) => Promise<boolean>;
+}) {
   const [draft, setDraft] = useState("");
   const live = OPEN.includes(inv.status);
   const endRef = useRef<HTMLDivElement>(null);
@@ -686,9 +839,10 @@ function ThreadDrawer({ inv, busy, onClose, onSend }: { inv: Inv; busy: boolean;
           <div><span>Standard</span><b className="num">{inr(inv.standard_fee)}</b></div>
           <div><span>Approved max</span><b className="num">{inr(inv.max_fee)}</b></div>
           <div><span>On the table</span><b className="num">{inr(inv.fee ?? inv.current_offer)}</b></div>
-          <div><span>Agreed</span><b className="num">{inv.fee !== null ? inr(inv.fee) : "—"}</b></div>
+          <div><span>Agreed</span><b className="num">{inv.fee !== null ? inr(inv.fee) : inv.manager_decision?.fee ? inr(inv.manager_decision.fee) : "—"}</b></div>
         </div>
         <div className="decision"><Icon name="shield" size={14} style={{ flex: "none", marginTop: 2, color: "var(--accent-2)" }} />{inv.reason}</div>
+        {inv.status === "ESCALATED" && <DecisionPanel key={inv.invite_id} inv={inv} busy={deciding} onDecide={onDecide} />}
         <div className="thread">
           {inv.history.map((h, k) => {
             const me = h.from === "system";

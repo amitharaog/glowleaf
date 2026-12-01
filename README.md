@@ -23,6 +23,13 @@ INV-003 | NO_RESPONSE | -
 INV-004 | ESCALATED | -
 ```
 
+## Manager console
+
+- **Needs your call:** escalated requests show at the top. The manager approves (at a fee up to the approved max, with an optional note) or declines from the creator's side panel, and the creator gets the matching email.
+- **Budget:** money committed against the total approved ceiling, how far confirmed deals came in under max, and a check that no deal is above max.
+- **Invitations:** filter by status, search by creator or invite ID, and export to CSV.
+- **Side panel per creator:** fee terms, why the system did what it did, the full email thread, and sample replies to simulate a creator.
+
 ## Design: the AI reads, the rules decide
 
 | Step | File | Uses AI? |
@@ -55,6 +62,8 @@ All responses are JSON with `ok: true|false`. Errors include a readable `error` 
 | `POST /api/campaigns/:id/replies` | `{"invite_id":"INV-001","body":"Yes, happy to!"}` | A creator's reply. Returns the action taken, new status and emails sent |
 | `POST /api/replies` | `{"invite_id":"INV-001","body":"..."}` (or `subject` containing `[INV-001]`) | Same, without a campaign id (uses the latest campaign with that invite) |
 | `POST /api/campaigns/:id/advance` | `{"minutes":30}` or `{}` to settle everything | Moves the campaign clock forward (reminders and no-response closures) |
+| `POST /api/campaigns/:id/escalations/:invite_id` | `{"decision":"approve","fee":11500,"note":"..."}` or `{"decision":"decline"}` | The manager's decision on an escalated request. The creator is emailed. Approval can never exceed `max_fee`. The summary line stays `ESCALATED` and the decision is recorded next to it |
+| `GET /api/campaigns/:id/export` | – | Results as CSV, one row per invitation |
 | `GET /api/campaigns/:id/summary` | – | The summary lines as `text/plain` (`409` while invitations are open) |
 | `GET /api/template` / `?demo=1` | – | Blank template / demo roster with replies |
 | `GET /api/health` | – | Storage, AI reader and email delivery mode |

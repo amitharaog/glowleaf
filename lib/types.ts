@@ -105,6 +105,7 @@ export interface InviteState {
   opted_out: boolean;
   awaiting_since: number; // campaign-clock ms when we last asked the creator something
   outcome_reason: string;
+  manager_decision?: ManagerDecision | null;
   history: HistoryEntry[];
 }
 
@@ -125,4 +126,11 @@ export interface ValidationProblem {
   row: number | null; // Excel row number (1-based, header = 1) when applicable
   field: string | null;
   message: string;
+}
+
+export interface ManagerDecision {
+  decision: "approved" | "declined";
+  fee: number | null;
+  note: string;
+  at: string;
 }

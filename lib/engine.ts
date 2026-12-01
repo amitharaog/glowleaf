@@ -244,6 +244,49 @@ export function applyReply(c: Campaign, inviteId: string, body: string, interp: 
   }
 }
 
+// ---------------- manager decisions on escalations ----------------
+
+export class DecisionError extends Error {}
+
+/**
+ * The human review gate: the manager approves or declines an escalated request.
+ * Approval still cannot exceed the approved maximum. The summary line stays ESCALATED
+ * (that is what the system did); the decision is recorded alongside it.
+ */
+export function resolveEscalation(
+  c: Campaign,
+  inviteId: string,
+  input: { decision: "approve" | "decline"; fee?: number | null; note?: string },
+  now: number,
+): { invite: InviteState; emails: Email[] } {
+  const s = c.invites.find((i) => i.invite_id.toUpperCase() === inviteId.toUpperCase());
+  if (!s) throw new DecisionError(`No invitation ${inviteId} in this campaign.`);
+  if (s.status !== "ESCALATED") throw new DecisionError(`${s.invite_id} is ${s.status}, not escalated; there is nothing to decide.`);
+  if (s.manager_decision) throw new DecisionError(`${s.invite_id} was already ${s.manager_decision.decision} by the manager.`);
+  const note = (input.note ?? "").trim().slice(0, 1000);
+  const before = c.outbox.length;
+  if (input.decision === "approve") {
+    const fee = input.fee ?? s.current_offer;
+    if (!Number.isFinite(fee) || fee <= 0) throw new DecisionError("Enter a valid fee to approve.");
+    if (fee > s.max_fee) throw new DecisionError(`${inr(fee)} is above the approved maximum of ${inr(s.max_fee)} for this creator.`);
+    s.agreed_fee = Math.round(fee);
+    s.manager_decision = { decision: "approved", fee: s.agreed_fee, note, at: iso(now) };
+    s.outcome_reason = `Escalated; the manager approved the request at ${inr(s.agreed_fee)}.`;
+    toCreator(
+      c, s, now, "confirmation", `Confirmed: ${s.campaign} at ${inr(s.agreed_fee)}`,
+      `Hi ${firstName(s)},\n\nThanks for your patience. Our brand manager has reviewed your request and we're happy to go ahead.${note ? `\n\nNote from the brand manager: ${note}` : ""}\n\n${offerLine(s)}\nAgreed fee: ${inr(s.agreed_fee)}\n\nShe will share the product and briefing details shortly.\n\n${SIGNATURE}`,
+    );
+  } else {
+    s.manager_decision = { decision: "declined", fee: null, note, at: iso(now) };
+    s.outcome_reason = "Escalated; the manager declined the request.";
+    toCreator(
+      c, s, now, "decline", `Update on your request`,
+      `Hi ${firstName(s)},\n\nThanks for your patience. Our brand manager has reviewed your request, and unfortunately we can't accommodate it for this campaign, so we'll leave this one here.${note ? `\n\nNote from the brand manager: ${note}` : ""}\n\nWe'd love to work with you on a future campaign.\n\n${SIGNATURE}`,
+    );
+  }
+  return { invite: s, emails: c.outbox.slice(before) };
+}
+
 // ---------------- timers ----------------
 
 /** Sends due reminders, closes silent invitations, and sends the summary when everything is settled. */

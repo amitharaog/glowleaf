@@ -4,7 +4,7 @@ import type { Campaign, Email, Interpretation, InviteState } from "./types";
 import { readJson, readWorkbook, validateRoster, problemsToText, UnreadableFileError } from "./roster";
 import { interpretRules, isUnclear } from "./interpret";
 import { aiEnabled, interpretWithAI } from "./ai";
-import { applyReply, campaignNow, createCampaign, fastForwardToEnd, isFinal, runClockTo, runScript, summaryLines, tick, SUMMARY_SUBJECT } from "./engine";
+import { applyReply, DecisionError, resolveEscalation, campaignNow, createCampaign, fastForwardToEnd, isFinal, runClockTo, runScript, summaryLines, tick, SUMMARY_SUBJECT } from "./engine";
 import { findCampaignByInvite, getCampaign, saveCampaign } from "./store";
 import { deliver } from "./mailer";
 
@@ -33,6 +33,8 @@ export function view(c: Campaign) {
     clock: new Date(campaignNow(c)).toISOString(),
     status: done ? "COMPLETE" : "IN_PROGRESS",
     counts: countBy(c.invites.map((i) => i.status)),
+    budget: budget(c),
+    awaiting_decision: c.invites.filter((i) => i.status === "ESCALATED" && !i.manager_decision).map((i) => i.invite_id),
     invitations: c.invites.map((s) => ({
       invite_id: s.invite_id,
       creator_id: s.creator_id,
@@ -48,6 +50,7 @@ export function view(c: Campaign) {
       clarification_asked: s.clarification_asked,
       counter_offer_made: s.counter_made,
       opted_out: s.opted_out,
+      manager_decision: s.manager_decision ?? null,
       reason: s.outcome_reason,
       history: s.history,
     })),
@@ -55,6 +58,24 @@ export function view(c: Campaign) {
       ? { subject: SUMMARY_SUBJECT, lines: summaryLines(c), text: summaryLines(c).join("\n") }
       : null,
     emails: c.outbox,
+  };
+}
+
+function budget(c: Campaign) {
+  const committed = c.invites.reduce(
+    (a, s) => a + (s.agreed_fee !== null && (s.status === "CONFIRMED" || s.manager_decision?.decision === "approved") ? s.agreed_fee : 0),
+    0,
+  );
+  const standard_total = c.invites.reduce((a, s) => a + s.standard_fee, 0);
+  const max_total = c.invites.reduce((a, s) => a + s.max_fee, 0);
+  const confirmed = c.invites.filter((s) => s.status === "CONFIRMED" || s.manager_decision?.decision === "approved");
+  const max_of_confirmed = confirmed.reduce((a, s) => a + s.max_fee, 0);
+  return {
+    committed,
+    standard_total,
+    max_total,
+    saved_vs_max: max_of_confirmed - committed,
+    over_max_deals: confirmed.filter((s) => (s.agreed_fee ?? 0) > s.max_fee).length, // always 0 by construction
   };
 }
 
@@ -196,4 +217,41 @@ export async function advance(id: string, opts: { minutes?: number; toEnd?: bool
   await deliver(fresh);
   await saveCampaign(c);
   return { ok: true, new_emails: fresh, ...view(c) };
+}
+
+// ---------- manager decisions ----------
+
+export async function decideEscalation(id: string, inviteId: string, b: Record<string, unknown>) {
+  const raw = String(b.decision ?? "").toLowerCase();
+  const decision = ["approve", "approved", "yes", "accept"].includes(raw) ? "approve" : ["decline", "declined", "no", "reject"].includes(raw) ? "decline" : null;
+  if (!decision) throw new HttpError(400, '"decision" must be "approve" or "decline".');
+  const fee = b.fee === undefined || b.fee === null || b.fee === "" ? null : Number(b.fee);
+  if (fee !== null && !Number.isFinite(fee)) throw new HttpError(400, '"fee" must be a number.');
+  const c = await loadCampaign(id);
+  let r;
+  try {
+    r = resolveEscalation(c, inviteId, { decision, fee, note: typeof b.note === "string" ? b.note : "" }, campaignNow(c));
+  } catch (e) {
+    if (e instanceof DecisionError) throw new HttpError(409, e.message);
+    throw e;
+  }
+  await deliver(r.emails);
+  await saveCampaign(c);
+  return { ok: true, invite_id: r.invite.invite_id, manager_decision: r.invite.manager_decision, new_emails: r.emails, ...view(c) };
+}
+
+// ---------- export ----------
+
+export function toCsv(c: Campaign): string {
+  const esc = (v: unknown) => {
+    const t = v === null || v === undefined ? "" : String(v);
+    return /[",\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t;
+  };
+  const head = ["invite_id", "creator_id", "creator_name", "creator_email", "campaign", "status", "agreed_fee", "standard_fee", "max_fee", "reminded", "counter_offer_made", "clarification_asked", "opted_out", "manager_decision", "manager_fee", "outcome"];
+  const rows = c.invites.map((s) => [
+    s.invite_id, s.creator_id, s.creator_name, s.creator_email, s.campaign, s.status,
+    s.status === "CONFIRMED" ? s.agreed_fee : "", s.standard_fee, s.max_fee, s.reminded, s.counter_made, s.clarification_asked, s.opted_out,
+    s.manager_decision?.decision ?? "", s.manager_decision?.fee ?? "", s.outcome_reason,
+  ]);
+  return [head, ...rows].map((r) => r.map(esc).join(",")).join("\n") + "\n";
 }

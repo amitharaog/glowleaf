@@ -152,3 +152,25 @@ describe("engine", () => {
     tick(c, Date.now());
   });
 });
+
+describe("manager decisions on escalations", () => {
+  it("approve within max confirms the deal with the creator, summary line stays ESCALATED", async () => {
+    const { resolveEscalation, summaryLine } = await import("@/lib/engine");
+    const c = campaign(1);
+    reply(c, "INV-001", "Yes, but I want exclusivity and 13000");
+    const r = resolveEscalation(c, "INV-001", { decision: "approve", fee: 13000, note: "3-month exclusivity is fine" }, 1_000_000 + 600_000);
+    expect(r.emails[0].subject).toBe("[INV-001] Confirmed: Glow Serum Launch at ₹13,000");
+    expect(c.invites[0].manager_decision?.decision).toBe("approved");
+    expect(summaryLine(c.invites[0])).toBe("INV-001 | ESCALATED | -");
+  });
+
+  it("cannot approve above the approved maximum, or decide twice, or decide a non-escalated invite", async () => {
+    const { resolveEscalation, DecisionError } = await import("@/lib/engine");
+    const c = campaign(2);
+    reply(c, "INV-001", "I'd need usage rights paid separately");
+    expect(() => resolveEscalation(c, "INV-001", { decision: "approve", fee: 20000 }, 2_000_000)).toThrow(DecisionError);
+    resolveEscalation(c, "INV-001", { decision: "decline" }, 2_000_000);
+    expect(() => resolveEscalation(c, "INV-001", { decision: "decline" }, 2_000_000)).toThrow(/already/);
+    expect(() => resolveEscalation(c, "INV-002", { decision: "approve" }, 2_000_000)).toThrow(/not escalated/);
+  });
+});
