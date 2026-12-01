@@ -172,6 +172,7 @@ async function run() {
   await bad("Empty Invitations sheet", call("POST", "/api/campaigns", form(xlsx({ Creators: [CH, creator(1)], Invitations: [IH] }))), 422);
   await bad("Invalid email address", call("POST", "/api/campaigns", form(xlsx({ Creators: [CH, ["C001", "A", "not-an-email", "x", 1000, 2000]], Invitations: [IH, invite(1)] }))), 422);
   await bad("Bad posting deadline", call("POST", "/api/campaigns", form(xlsx({ Creators: [CH, creator(1)], Invitations: [IH, ["INV-001", "C001", "X", "1 reel", "someday", "manager@example.com"]] }))), 422);
+  await bad("File over the 4 MB limit", call("POST", "/api/campaigns", form(Buffer.alloc(4 * 1024 * 1024 + 10, 1), "qa-big.xlsx")), 413);
   await bad("Non-Excel file (.csv)", call("POST", "/api/campaigns", form(Buffer.from("a,b\n1,2"), "qa-roster.csv")), 400);
   await bad("Empty file", call("POST", "/api/campaigns", form(Buffer.alloc(0))), 400);
   await bad("No file at all", call("POST", "/api/campaigns", new FormData()), 400);

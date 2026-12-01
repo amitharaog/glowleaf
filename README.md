@@ -104,7 +104,7 @@ Each test type from Atlassian's [types of software testing](https://www.atlassia
 | Performance | `npm run perf -- <url>` | Latency under concurrent load, a 15-reply burst on one campaign, and a 500-creator roster |
 | Smoke | `npm run smoke -- <url>` | A 2-second post-deploy check that the major features work |
 
-CI (`.github/workflows/ci.yml`) runs type-check, unit tests, integration tests and the build on every push. After each successful production deploy, it runs the smoke and functional checks against the new deployment.
+CI (`.github/workflows/ci.yml`) runs type-check, unit tests, integration tests and the build on every push. After each push to `main`, it waits until production reports that same commit (via `/api/health`), then runs the smoke and functional checks against the live site.
 
 Environment variables: `DATABASE_URL` (Neon/Postgres; the table is created automatically), and optionally `ANTHROPIC_API_KEY`, `SMTP_*`, `EMAIL_REDIRECT_TO`.
 

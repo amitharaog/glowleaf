@@ -211,14 +211,19 @@ export default function Home() {
 
   async function upload() {
     if (!file) return;
-    setBusy("upload");
     setErr(null);
     setWarnings([]);
+    if (file.size > 4 * 1024 * 1024) {
+      setErr({ error: `"${file.name}" is larger than 4 MB. A roster should be well under 1 MB; please check you picked the right file.` });
+      return;
+    }
+    setBusy("upload");
     try {
       const fd = new FormData();
       fd.append("file", file);
       if (fast) fd.append("fast_forward", "1");
-      const j = await (await fetch("/api/campaigns", { method: "POST", body: fd })).json();
+      const res = await fetch("/api/campaigns", { method: "POST", body: fd });
+      const j = await res.json().catch(() => ({ ok: false, error: res.status === 413 ? "The file is too large to upload." : `The server returned an unexpected response (${res.status}). Please try again.` }));
       if (!j.ok) {
         setErr(j);
         setView(null);

@@ -3,7 +3,8 @@
 import { NextResponse } from "next/server";
 import { HttpError, type UploadInput } from "./service";
 
-const MAX_BYTES = 5 * 1024 * 1024;
+// Vercel rejects request bodies over 4.5 MB before they reach the app, so stay under that.
+const MAX_BYTES = 4 * 1024 * 1024;
 const EXCEL_EXT = /\.(xlsx|xlsm|xls|xlsb|ods)$/i;
 
 export function json(data: unknown, status = 200) {
@@ -40,7 +41,7 @@ export async function readUpload(req: Request): Promise<UploadInput> {
     const file = (form.get("file") as File | null) ?? ([...form.values()].find((v) => typeof v !== "string") as File | undefined);
     if (!file || typeof file === "string") throw new HttpError(400, 'No file uploaded. Attach the roster .xlsx in a form field named "file".');
     if (file.size === 0) throw new HttpError(400, "The uploaded file is empty.");
-    if (file.size > MAX_BYTES) throw new HttpError(413, "The file is larger than 5 MB.");
+    if (file.size > MAX_BYTES) throw new HttpError(413, "The file is larger than 4 MB. A roster should be well under 1 MB; please check you uploaded the right file.");
     if (file.name && /\.[a-z0-9]+$/i.test(file.name) && !EXCEL_EXT.test(file.name))
       throw new HttpError(400, `"${file.name}" is not an Excel file. Please upload the roster as .xlsx.`);
     return { kind: "xlsx", data: Buffer.from(await file.arrayBuffer()), fileName: file.name || "roster.xlsx", fastForward };
@@ -61,7 +62,7 @@ export async function readUpload(req: Request): Promise<UploadInput> {
 
   const buf = Buffer.from(await req.arrayBuffer());
   if (buf.length === 0) throw new HttpError(400, 'No file uploaded. POST the roster .xlsx as multipart/form-data (field "file").');
-  if (buf.length > MAX_BYTES) throw new HttpError(413, "The file is larger than 5 MB.");
+  if (buf.length > MAX_BYTES) throw new HttpError(413, "The file is larger than 4 MB. A roster should be well under 1 MB; please check you uploaded the right file.");
   return { kind: "xlsx", data: buf, fileName: url.searchParams.get("filename") || "roster.xlsx", fastForward };
 }
 

@@ -3,11 +3,9 @@ name: CI
 on:
   push:
   pull_request:
-  deployment_status:
 
 jobs:
   test:
-    if: github.event_name != 'deployment_status'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -26,9 +24,13 @@ jobs:
         run: npm run build
 
   post-deploy:
-    # After Vercel finishes a production deployment: smoke test + grader-style functional checks.
-    if: github.event_name == 'deployment_status' && github.event.deployment_status.state == 'success' && github.event.deployment.environment == 'Production'
+    # After a push to main, wait until Vercel serves this exact commit, then smoke-test
+    # and run the grader-style functional checks against production.
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: test
     runs-on: ubuntu-latest
+    env:
+      APP_URL: https://glowleaf-eta.vercel.app
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -36,7 +38,16 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - name: Wait for production to run this commit
+        run: |
+          for i in $(seq 1 60); do
+            live=$(curl -s "$APP_URL/api/health" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{console.log(JSON.parse(s).commit||"")}catch{console.log("")}})')
+            echo "live commit: ${live:-unknown}"
+            [ "$live" = "$GITHUB_SHA" ] && exit 0
+            sleep 10
+          done
+          echo "Production did not pick up $GITHUB_SHA within 10 minutes" && exit 1
       - name: Smoke test
-        run: npm run smoke -- "${{ github.event.deployment_status.target_url }}"
+        run: npm run smoke -- "$APP_URL"
       - name: Functional / acceptance checks
-        run: npm run check:live -- "${{ github.event.deployment_status.target_url }}"
+        run: npm run check:live -- "$APP_URL"
