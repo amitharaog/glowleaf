@@ -1,6 +1,6 @@
 # Luméra · Creator outreach for Glowleaf Skincare
 
-**Live app:** https://glowleaf-eta.vercel.app (landing page) · **Console:** https://glowleaf-eta.vercel.app/app
+**Live app:** https://glowleaf-eta.vercel.app (landing page) · **Console:** https://glowleaf-eta.vercel.app/app · **Demo video:** https://glowleaf-eta.vercel.app/demo
 
 Luméra is the creator-partnerships tool built for Glowleaf, a Mumbai skincare brand. Emails to creators are still sent as the Glowleaf Partnerships Team.
 

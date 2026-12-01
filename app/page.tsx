@@ -40,6 +40,7 @@ export default function Landing() {
           </p>
           <div className="lp-ctas">
             <Link className="lp-btn dark" href="/app">Upload a roster <span aria-hidden>→</span></Link>
+            <Link className="lp-btn light" href="/demo">▶ Watch the demo</Link>
             <a className="lp-btn light" href="/api/template?demo=1"><Icon name="download" size={15} />Demo roster</a>
           </div>
         </section>
