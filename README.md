@@ -1,0 +1,81 @@
+# Glowleaf · Creator Outreach
+
+Glowleaf's brand manager uploads one Excel roster for a campaign. The app then:
+
+1. **Validates the file.** If anything is wrong (a missing sheet, an invitation for a creator who isn't on the list, a creator with no email, an invitation with no manager email, bad fees, duplicate IDs, bad dates), the manager is told exactly what's wrong and **no creator is emailed**.
+2. **Invites every creator** at the standard fee on file. Every subject starts with `[INV-xxx]`.
+3. **Reads replies and negotiates within fixed rules:**
+   - A yes means the deal is **CONFIRMED** at the fee on the table.
+   - An ask above the standard fee but at or below the approved max is agreed and **CONFIRMED** at that fee.
+   - An ask above the max gets **one** counter-offer at the max. The system never goes higher, whatever the creator says about followers or other offers. If they still want more, they get a polite no and the invite is **DECLINED**.
+   - A request for exclusivity or ad-usage rights that the brief doesn't cover is neither agreed nor refused. The manager gets an email titled `ESCALATION [INV-xxx]` and the invite is **ESCALATED**.
+   - An unclear reply gets **one** clarification question. If it's still unclear, it counts as a no and the invite is **DECLINED**.
+   - No reply gets **one** reminder after 30 minutes. If there's still nothing 30 minutes later, the invite is **NO_RESPONSE** and the creator is not contacted again.
+   - "Don't email me again" is always honoured. No further email goes to that creator.
+4. **Reports once.** When every invitation is settled (at most 110 minutes after upload), the manager gets one email titled `Creator outreach summary`:
+
+```
+INV-001 | CONFIRMED | 12000
+INV-002 | DECLINED | -
+INV-003 | NO_RESPONSE | -
+INV-004 | ESCALATED | -
+```
+
+## Design: the AI reads, the rules decide
+
+| Step | File | Uses AI? |
+|---|---|---|
+| Parse + validate roster | `lib/roster.ts` | No |
+| Read a creator's reply into signals (yes/no, fee, extra asks, opt-out) | `lib/interpret.ts` (+ optional `lib/ai.ts`) | Optional |
+| Decide what to do, fees, counters, timers, summary | `lib/engine.ts` | **No** |
+| Human review gate: escalations + the summary go to the manager | `lib/engine.ts` | No |
+
+The reply reader only extracts signals. Every fee decision is made by fixed code that compares against `max_fee`, so no wording in a reply can push a deal past the approved rate.
+The rule-based reader works without any API key. If `ANTHROPIC_API_KEY` is set, Claude is asked for a second opinion **only** on replies the rules found unclear, and its answer is checked (for example, a fee must actually appear in the reply).
+
+## Input format
+
+The Excel file (see `/api/template`) has two sheets:
+
+- **Creators**: `creator_id, name, email, niche, standard_fee, max_fee`
+- **Invitations**: `invite_id, creator_id, campaign, deliverables, post_deadline, manager_email` (an optional `product` column is also accepted)
+- **Replies** (optional, for one-shot test runs): `invite_id, reply`. Rows are played in order. A blank reply means "creator stays silent". After the replies, the clock runs to the end and the summary is produced in the same response. Download `/api/template?demo=1` for an example.
+
+## API
+
+All responses are JSON with `ok: true|false`. Errors include a readable `error` message and never crash the app.
+
+| Method & path | Body | What it does |
+|---|---|---|
+| `POST /api/campaigns` (alias `/api/upload`) | multipart `file=<roster.xlsx>` (or raw xlsx bytes, or JSON `{creators:[...], invitations:[...], replies?:[...]}`); optional `fast_forward=1` | Validates the roster and starts outreach. `201` with the campaign view; `422` with `errors[]` if the roster is invalid; `400` if the file is unreadable |
+| `GET /api/campaigns/:id` | – | Statuses, every email sent, summary when complete |
+| `POST /api/campaigns/:id/replies` | `{"invite_id":"INV-001","body":"Yes, happy to!"}` | A creator's reply. Returns the action taken, new status and emails sent |
+| `POST /api/replies` | `{"invite_id":"INV-001","body":"..."}` (or `subject` containing `[INV-001]`) | Same, without a campaign id (uses the latest campaign with that invite) |
+| `POST /api/campaigns/:id/advance` | `{"minutes":30}` or `{}` to settle everything | Moves the campaign clock forward (reminders and no-response closures) |
+| `GET /api/campaigns/:id/summary` | – | The summary lines as `text/plain` (`409` while invitations are open) |
+| `GET /api/template` / `?demo=1` | – | Blank template / demo roster with replies |
+| `GET /api/health` | – | Storage, AI reader and email delivery mode |
+
+Example:
+
+```bash
+curl -F "file=@Glowleaf_Input_Template.xlsx" https://<app>/api/campaigns
+curl -X POST https://<app>/api/replies -H 'content-type: application/json' \
+  -d '{"invite_id":"INV-001","body":"Could you do 12000?"}'
+```
+
+## Email delivery
+
+Every email is recorded in the campaign outbox, visible in the UI and the API. To also deliver real email, set
+`SMTP_USER` and `SMTP_PASS` (for Gmail, an app password; `SMTP_HOST`/`SMTP_PORT` default to Gmail). Set
+`EMAIL_REDIRECT_TO=<your inbox>` to send every real email to one test inbox instead of the creators.
+
+## Run locally
+
+```bash
+npm install
+npm run dev     # http://localhost:3000 (in-memory storage without DATABASE_URL)
+npm test        # unit tests for the roster, reader and engine
+```
+
+Environment variables: `DATABASE_URL` (Neon/Postgres; the table is created automatically), and optionally `ANTHROPIC_API_KEY`, `SMTP_*`, `EMAIL_REDIRECT_TO`.
