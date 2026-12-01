@@ -12,7 +12,7 @@ Glowleaf's brand manager uploads one Excel roster for a campaign. The app then:
    - An ask above the max gets **one** counter-offer at the max. The system never goes higher, whatever the creator says about followers or other offers. If they still want more, they get a polite no and the invite is **DECLINED**.
    - A request for exclusivity or ad-usage rights that the brief doesn't cover is neither agreed nor refused. The manager gets an email titled `ESCALATION [INV-xxx]` and the invite is **ESCALATED**.
    - An unclear reply gets **one** clarification question. If it's still unclear, it counts as a no and the invite is **DECLINED**.
-   - No reply gets **one** reminder after 30 minutes. If there's still nothing 30 minutes later, the invite is **NO_RESPONSE** and the creator is not contacted again.
+   - A creator who hasn't replied gets **one** reminder after 30 minutes. If there's still nothing 30 minutes later, the invite is **NO_RESPONSE** and the creator is not contacted again. A creator who replied but then goes quiet on our clarification or final offer isn't chased; after the same 60 minutes it counts as a no.
    - "Don't email me again" is always honoured. No further email goes to that creator.
 4. **Reports once.** When every invitation is settled (at most 110 minutes after upload), the manager gets one email titled `Creator outreach summary`:
 
@@ -88,6 +88,7 @@ Every email is recorded in the campaign outbox, visible in the UI and the API. T
 npm install
 npm run dev     # http://localhost:3000 (in-memory storage without DATABASE_URL)
 npm test        # unit tests for the roster, reader and engine
+npm run check:live -- https://glowleaf-eta.vercel.app   # black-box check of a deployed build (68 checks)
 ```
 
 Environment variables: `DATABASE_URL` (Neon/Postgres; the table is created automatically), and optionally `ANTHROPIC_API_KEY`, `SMTP_*`, `EMAIL_REDIRECT_TO`.

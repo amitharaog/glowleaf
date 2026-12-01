@@ -296,7 +296,8 @@ export function tick(c: Campaign, now: number): Email[] {
   for (const s of c.invites) {
     if (isFinal(s)) continue;
     const silentFor = now - s.awaiting_since;
-    if (!s.reminded && silentFor >= REMINDER_AFTER_MS && !hardStop) {
+    // The one reminder is only for creators who have never replied (brief: "a creator who hasn't replied").
+    if (!s.replied && !s.reminded && silentFor >= REMINDER_AFTER_MS && !hardStop) {
       s.reminded = true;
       s.awaiting_since = now;
       toCreator(
@@ -306,7 +307,10 @@ export function tick(c: Campaign, now: number): Email[] {
       s.outcome_reason = "One reminder sent; waiting for reply.";
       continue;
     }
-    if ((s.reminded && silentFor >= CLOSE_AFTER_MS) || hardStop) {
+    // Close: after the reminder (never replied), or after the same total wait if they replied
+    // but went quiet on our clarification or final offer.
+    const closeDue = s.replied ? silentFor >= REMINDER_AFTER_MS + CLOSE_AFTER_MS : s.reminded && silentFor >= CLOSE_AFTER_MS;
+    if (closeDue || hardStop) {
       if (!s.replied) {
         s.status = "NO_RESPONSE";
         s.outcome_reason = s.reminded ? "No reply after one reminder. Not contacted again." : "No reply before the deadline. Not contacted again.";
@@ -371,7 +375,7 @@ function nextEventAt(c: Campaign): number {
   const open = c.invites.filter((s) => !isFinal(s));
   if (!open.length) return Infinity;
   return Math.min(
-    ...open.map((s) => s.awaiting_since + (s.reminded ? CLOSE_AFTER_MS : REMINDER_AFTER_MS)),
+    ...open.map((s) => s.awaiting_since + (s.replied ? REMINDER_AFTER_MS + CLOSE_AFTER_MS : s.reminded ? CLOSE_AFTER_MS : REMINDER_AFTER_MS)),
     c.started_ms + HARD_DEADLINE_MS,
   );
 }

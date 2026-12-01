@@ -174,3 +174,16 @@ describe("manager decisions on escalations", () => {
     expect(() => resolveEscalation(c, "INV-002", { decision: "approve" }, 2_000_000)).toThrow(/not escalated/);
   });
 });
+
+describe("reminders only for creators who never replied", () => {
+  it("a creator who went quiet after our final offer gets no reminder and is closed as DECLINED", () => {
+    const c = campaign(2);
+    reply(c, "INV-001", "My rate is 25000");
+    runClockTo(c, 1_000_000 + REMINDER_AFTER_MS + 120_000);
+    expect(c.outbox.filter((e) => e.kind === "reminder").map((e) => e.invite_id)).toEqual(["INV-002"]);
+    runClockTo(c, 1_000_000 + 2 * 3600_000);
+    expect(c.invites[0].status).toBe("DECLINED");
+    expect(c.invites[1].status).toBe("NO_RESPONSE");
+    expect(c.outbox.filter((e) => e.kind === "reminder")).toHaveLength(1);
+  });
+});
