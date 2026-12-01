@@ -39,6 +39,7 @@ The Excel file (see `/api/template`) has two sheets:
 
 - **Creators**: `creator_id, name, email, niche, standard_fee, max_fee`
 - **Invitations**: `invite_id, creator_id, campaign, deliverables, post_deadline, manager_email` (an optional `product` column is also accepted)
+- Sample files are in `samples/`.
 - **Replies** (optional, for one-shot test runs): `invite_id, reply`. Rows are played in order. A blank reply means "creator stays silent". After the replies, the clock runs to the end and the summary is produced in the same response. Download `/api/template?demo=1` for an example.
 
 ## API
