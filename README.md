@@ -102,6 +102,7 @@ Each test type from Atlassian's [types of software testing](https://www.atlassia
 | Functional / acceptance | `npm run check:live -- <url>` | 68 black-box checks of every rule in the brief and the rubric against a deployed URL |
 | End-to-end | `npm run e2e -- <url>` | A real browser runs the main user journeys: landing → creator chat, upload, reply, escalation decision, settle, export, reload, phone layout |
 | Performance | `npm run perf -- <url>` | Latency under concurrent load, a 15-reply burst on one campaign, and a 500-creator roster |
+| Template walkthrough | `npm run check:template -- <url>` | Runs the instructor's `Glowleaf_Input_Template.xlsx` through every rule in the brief (11 scenarios and 4 broken versions, 88 checks), listing each email's recipient and subject |
 | Smoke | `npm run smoke -- <url>` | A 2-second post-deploy check that the major features work |
 
 CI (`.github/workflows/ci.yml`) runs type-check, unit tests, integration tests and the build on every push. After each push to `main`, it waits until production reports that same commit (via `/api/health`), then runs the smoke and functional checks against the live site.

@@ -14,7 +14,8 @@
     "test:all": "vitest run",
     "smoke": "node scripts/smoke.mjs",
     "perf": "node scripts/perf.mjs",
-    "e2e": "node scripts/e2e.mjs"
+    "e2e": "node scripts/e2e.mjs",
+    "check:template": "node scripts/check-template.mjs"
   },
   "dependencies": {
     "@neondatabase/serverless": "1.0.2",
