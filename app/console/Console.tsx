@@ -865,7 +865,7 @@ function OutboxPanel({ emails, tab, setTab }: { emails: Email[]; tab: "all" | "m
               <span className="log-meta">
                 <span className={`tag ${MANAGER_KINDS.includes(e.kind) ? "mgr" : ""}`}>{KIND[e.kind] ?? e.kind}</span>
                 <span className="to">to {e.to}</span>
-                {e.delivery !== "simulated" && <span className="faint">· {e.delivery}</span>}
+                {e.delivery !== "simulated" && <span className={e.delivery === "failed" ? "err-text" : "faint"} title={e.delivery_note}>· {e.delivery}{e.delivery_note ? ` · ${e.delivery_note}` : ""}</span>}
               </span>
             </summary>
             <pre>{e.body}</pre>
