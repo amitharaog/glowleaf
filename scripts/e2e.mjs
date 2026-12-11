@@ -49,7 +49,7 @@ page.on("console", (m) => m.type() === "error" && !/favicon|Failed to load resou
 console.log(`End-to-end: ${BASE}`);
 
 await step("Landing page: logo, headline and moving creator cards", async () => {
-  await page.goto(BASE + "/");
+  await page.goto(BASE + "/welcome");
   await page.waitForSelector("text=LUMÉRA");
   await page.waitForSelector("h1:has-text('Lock creator deals')");
   const before = await page.locator("a.rcard").first().evaluate((n) => n.style.transform);
@@ -69,8 +69,14 @@ await step("Clicking a creator card opens that creator's chat in the console", a
   must(/\/app\?c=cmp_showcase/.test(page.url()), page.url());
 });
 
-await step("'Open console' button navigates to the console", async () => {
+await step("The submitted link (/) opens straight on the upload screen", async () => {
   await page.goto(BASE + "/");
+  await page.waitForSelector("text=Drop the roster here");
+  must((await page.locator("input[type=file]").count()) === 1, "no file input at /");
+});
+
+await step("'Open console' button navigates to the console", async () => {
+  await page.goto(BASE + "/welcome");
   await page.click("text=Open console");
   await page.waitForURL(/\/app/);
   await page.waitForSelector("text=Drop the roster here");
@@ -150,7 +156,7 @@ await step("Reloading the page keeps the campaign (saved in the database)", asyn
 await step("Phone layout: landing and console fit the screen with no sideways scroll", async () => {
   const m = await browser.newContext({ ...devices["iPhone 13"] });
   const p = await m.newPage();
-  for (const path of ["/", "/app"]) {
+  for (const path of ["/", "/welcome", "/app"]) {
     await p.goto(BASE + path);
     await p.waitForTimeout(800);
     const overflow = await p.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);

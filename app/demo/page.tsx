@@ -14,7 +14,7 @@ export default function Demo() {
     <div className="lp">
       <div className="lp-frame">
         <header className="lp-nav">
-          <Link href="/" className="lp-logo" aria-label="Luméra home">
+          <Link href="/welcome" className="lp-logo" aria-label="Luméra home">
             <Logo size={30} />
           </Link>
           <Link className="lp-btn dark sm" href="/app">Open console</Link>

@@ -59,6 +59,12 @@ async function run() {
     ok(`GET ${p} → 200`, r.status === 200, `status ${r.status}`);
     ok(`GET ${p} has no login wall`, !/vercel authentication|log in to vercel|sign in/i.test(html));
   }
+  const root = await (await fetch(BASE + "/")).text();
+  ok("The submitted link (/) shows the upload box", root.includes('type="file"'));
+  for (const p of ["/", "/app"]) {
+    const rr = await call("POST", p, form(xlsx({ Creators: [CH, ["C001", "Riya Kapoor", "riya.kapoor@example.com", "Skincare", 10000, 14000]], Invitations: [IH, ["INV-001", "C001", "Glow Serum Launch", "1 Reel and 2 Stories", "2026-12-15", "manager@example.com"]] }), "qa-root-post.xlsx"));
+    ok(`POSTing the roster file straight to ${p} works (201 JSON, invite sent)`, rr.status === 201 && rr.json?.emails?.[0]?.subject?.startsWith("[INV-001]"), `${rr.status} ${rr.text.slice(0, 120)}`);
+  }
   const h = await call("GET", "/api/health");
   ok("Health endpoint OK and using the database", h.json?.ok && h.json?.storage === "postgres", h.text);
 

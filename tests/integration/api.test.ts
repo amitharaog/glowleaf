@@ -74,7 +74,8 @@ describe(`integration (${storageMode()} store)`, () => {
     expect(csv).toContain("approved,13000");
 
     const list = await (await listCampaigns()).json();
-    expect(list.campaigns.some((c: { campaign_id: string }) => c.campaign_id === id)).toBe(true);
+    // automated "qa-*" test uploads are kept out of the Recent campaigns list
+    expect(list.campaigns.some((c: { campaign_id: string }) => c.campaign_id === id)).toBe(false);
   });
 
   it("replies arriving at the same moment to different invites are all kept (no lost updates)", async () => {

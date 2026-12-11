@@ -12,7 +12,8 @@ const check = async (name, fn) => {
 const expect = (cond, msg) => { if (!cond) throw new Error(msg); };
 
 console.log(`Smoke test: ${BASE}`);
-await check("Landing page loads", async () => { const r = await fetch(BASE + "/"); expect(r.status === 200 && (await r.text()).includes("LUMÉRA"), `status ${r.status}`); });
+await check("Submitted link (/) is the app, with an upload box", async () => { const r = await fetch(BASE + "/"); expect(r.status === 200 && (await r.text()).includes('type="file"'), `status ${r.status}`); });
+await check("Landing page loads", async () => { const r = await fetch(BASE + "/welcome"); expect(r.status === 200 && (await r.text()).includes("LUMÉRA"), `status ${r.status}`); });
 await check("Console loads", async () => { const r = await fetch(BASE + "/app"); expect(r.status === 200, `status ${r.status}`); });
 await check("API healthy, database connected", async () => { const j = await (await fetch(BASE + "/api/health")).json(); expect(j.ok && j.storage === "postgres", JSON.stringify(j)); });
 await check("Template download is a real workbook", async () => {
