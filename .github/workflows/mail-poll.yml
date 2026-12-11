@@ -1,0 +1,16 @@
+name: Check inbox for creator replies
+
+# Every 5 minutes: read new creator replies from the connected Gmail inbox, and run
+# due reminders / closures / summary emails for campaigns that are still open.
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+jobs:
+  poll:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Poll
+        run: curl -fsS -X POST https://glowleaf-eta.vercel.app/api/mail/poll | head -c 2000

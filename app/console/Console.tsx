@@ -23,6 +23,7 @@ type Problem = { sheet: string; row: number | null; message: string };
 type UploadError = { error: string; errors?: Problem[]; manager_notified?: string[] };
 type CampaignRow = { campaign_id: string; file_name: string; created_at: string; status: string; counts: Record<string, number> };
 type Health = { storage: string; ai_reader: boolean; real_email: boolean };
+type Mail = { mode: "gmail" | "smtp" | "simulated"; oauth_configured: boolean; connected_as: string | null; sends_to: string | null; allowed_sender: string | null };
 type Toast = { id: number; title: string; body?: string; err?: boolean };
 
 // ---------- helpers ----------
@@ -132,6 +133,7 @@ export default function Console() {
   const [list, setList] = useState<CampaignRow[]>([]);
   const [showAll, setShowAll] = useState(false);
   const [health, setHealth] = useState<Health | null>(null);
+  const [mail, setMail] = useState<Mail | null>(null);
   const [toasts, setToasts] = useState<Toast[]>([]);
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -161,6 +163,11 @@ export default function Console() {
   useEffect(() => {
     loadList();
     fetch("/api/health").then((r) => r.json()).then(setHealth).catch(() => {});
+    fetch("/api/mail/status").then((r) => r.json()).then((j) => j.ok && setMail(j)).catch(() => {});
+    const mp = new URLSearchParams(window.location.search);
+    if (mp.get("mail") === "connected") toast({ title: "Gmail connected", body: "Emails now go out from your account." });
+    if (mp.get("mail") === "error") toast({ title: "Gmail not connected", body: mp.get("reason") ?? "Sign-in failed.", err: true });
+    if (mp.get("mail")) history.replaceState(null, "", window.location.pathname);
     const params = new URLSearchParams(window.location.search);
     const creator = params.get("creator");
     const id = params.get("c");
@@ -178,6 +185,25 @@ export default function Console() {
         .catch(() => {});
     } else if (id) load(id);
   }, [load, loadList]);
+
+  // With Gmail connected, check the inbox for creator replies while the console is open.
+  useEffect(() => {
+    if (mail?.mode !== "gmail") return;
+    const run = () =>
+      fetch("/api/mail/poll", { method: "POST" })
+        .then((r) => r.json())
+        .then((j) => {
+          if (j.applied?.length) {
+            for (const a of j.applied) toast({ title: `Email reply · ${a.invite_id}`, body: `"${a.reply.slice(0, 60)}" → ${LABEL[a.status] ?? a.status}` });
+            if (view) load(view.campaign_id);
+            loadList();
+          }
+        })
+        .catch(() => {});
+    run();
+    const t = setInterval(run, 20000);
+    return () => clearInterval(t);
+  }, [mail?.mode, view?.campaign_id, load, loadList, toast]);
 
   // Reminders and closures are evaluated whenever the campaign is read, so poll while it runs.
   useEffect(() => {
@@ -320,7 +346,13 @@ export default function Console() {
             {health && (
               <>
                 <span className="sys" title="How creator replies are read"><i className="on" />Reader: {health.ai_reader ? "AI + rules" : "Rules"}</span>
-                <span className="sys" title="Email delivery"><i className={health.real_email ? "on" : ""} />Email: {health.real_email ? "Live" : "Simulated"}</span>
+                {mail?.mode === "gmail" ? (
+                  <span className="sys" title={`Sending from ${mail.connected_as} to ${mail.sends_to}; replies are read from the inbox`}><i className="on" />Gmail: {mail.connected_as} → {mail.sends_to}</span>
+                ) : mail?.oauth_configured ? (
+                  <a className="sys" href="/api/mail/connect" title={mail.allowed_sender ? `Sign in as ${mail.allowed_sender}` : "Connect a Gmail account"}><i />Email: simulated · Connect Gmail</a>
+                ) : (
+                  <span className="sys" title="Email delivery"><i className={health.real_email ? "on" : ""} />Email: {health.real_email ? "Live" : "Simulated"}</span>
+                )}
                 <span className="sys" title="Where campaigns are stored"><i className={health.storage === "postgres" ? "on" : ""} />{health.storage === "postgres" ? "Database" : "In-memory"}</span>
               </>
             )}

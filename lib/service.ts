@@ -120,7 +120,7 @@ export async function uploadRoster(input: UploadInput) {
       kind: "validation_error" as const,
       delivery: "simulated" as const,
     }));
-    await deliver(emails);
+    await deliver({ id: "rejected-upload", file_name: input.fileName, invites: [] }, emails);
     throw new HttpError(422, `The roster has ${result.problems.length} problem${result.problems.length === 1 ? "" : "s"}. Nothing was sent to creators.`, {
       errors: result.problems,
       warnings: result.warnings,
@@ -135,7 +135,7 @@ export async function uploadRoster(input: UploadInput) {
   if (scripted) await runScript(c, result.roster.replies, interpret);
   else if (input.fastForward) fastForwardToEnd(c);
   await saveCampaign(c);
-  await deliverAndRecord(c.id, c.outbox);
+  await deliverAndRecord(c, c.outbox);
   return { ok: true, warnings: result.warnings, mode: scripted ? "scripted_replies" : input.fastForward ? "fast_forward" : "live", ...view(c) };
 }
 
@@ -159,7 +159,7 @@ async function mutate<T>(id: string, fn: (c: Campaign, now: number) => T | Promi
     const fresh = c.outbox.slice(before);
     if (JSON.stringify(c) === snapshot) return { c, result, fresh };
     if (await saveCampaignIf(c, version)) {
-      if (fresh.length) await deliverAndRecord(c.id, fresh);
+      if (fresh.length) await deliverAndRecord(c, fresh);
       return { c, result, fresh };
     }
     await new Promise((r) => setTimeout(r, 15 + Math.random() * 40 * (attempt + 1)));
@@ -168,9 +168,10 @@ async function mutate<T>(id: string, fn: (c: Campaign, now: number) => T | Promi
 }
 
 /** Real delivery (only when SMTP is configured), then record delivery status. */
-async function deliverAndRecord(id: string, emails: Email[]) {
+async function deliverAndRecord(c: Campaign, emails: Email[]) {
+  const id = c.id;
   const copies = emails.map((e) => ({ ...e }));
-  await deliver(copies);
+  await deliver(c, copies);
   const changed = copies.filter((e) => e.delivery !== "simulated");
   if (!changed.length) return;
   const status = new Map(changed.map((e) => [e.id, e]));
