@@ -261,7 +261,10 @@ export default function Console() {
         setFile(null);
         history.replaceState(null, "", `?c=${j.campaign_id}`);
         loadList();
-        toast({ title: "Outreach started", body: `${j.invitations.length} invitation${j.invitations.length === 1 ? "" : "s"} sent.` });
+        if (j.mode !== "live" && mail?.mode === "gmail")
+          toast({ title: "Simulation: no real emails sent", body: j.mode === "scripted_replies" ? "This file has a Replies sheet of pretend replies, so it ran in the console only." : "Fast-forward runs stay in the console only." });
+        else
+          toast({ title: "Outreach started", body: `${j.invitations.length} invitation${j.invitations.length === 1 ? "" : "s"} sent${mail?.mode === "gmail" ? ` by email to ${mail.sends_to}` : ""}.` });
       }
     } catch {
       setErr({ error: "Could not reach the server. Please try again." });

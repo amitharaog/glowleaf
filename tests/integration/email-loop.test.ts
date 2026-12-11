@@ -78,6 +78,27 @@ describe.skipIf(onRealDb)("email loop (Gmail mocked)", () => {
     expect(p.skipped[0].reason).toMatch(/manager email/);
   });
 
+  it("simulations (Replies sheet / fast-forward) never send real email", async () => {
+    const { uploadRoster: up } = await import("@/lib/service");
+    const XLSX = await import("xlsx");
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([["creator_id", "name", "email", "niche", "standard_fee", "max_fee"], ["C001", "A", "a@example.com", "x", 1000, 2000]]), "Creators");
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([["invite_id", "creator_id", "campaign", "deliverables", "post_deadline", "manager_email"], ["INV-001", "C001", "Demo", "1 Reel", "2027-01-15", "m@example.com"]]), "Invitations");
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([["invite_id", "reply"], ["INV-001", "yes"]]), "Replies");
+    const before = sent.length;
+    const u = await up({ kind: "xlsx", data: XLSX.write(wb, { type: "buffer", bookType: "xlsx" }) as Buffer, fileName: "Glowleaf_Demo_Roster.xlsx" });
+    expect(u.summary?.lines).toEqual(["INV-001 | CONFIRMED | 1000"]);
+    const ff = await uploadRoster("Glowleaf_Input_Template.xlsx").catch(() => null);
+    expect(ff?.ok).toBe(true);
+    // the fast-forward variant
+    const { uploadRoster: up2 } = await import("@/lib/service");
+    const { readFileSync } = await import("node:fs");
+    const before2 = sent.length;
+    await up2({ kind: "xlsx", data: readFileSync(new URL("../../samples/Glowleaf_Input_Template.xlsx", import.meta.url)), fileName: "x.xlsx", fastForward: true });
+    expect(sent.length).toBe(before2);
+    expect(before2 - before).toBe(1); // only the plain (non-simulated) upload sent its invite
+  });
+
   it("automated test runs (qa-*) never send real email", async () => {
     const before = sent.length;
     const u = await uploadRoster("qa-anything.xlsx");

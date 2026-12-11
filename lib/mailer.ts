@@ -4,7 +4,8 @@
 // Safety: real email is only sent when EMAIL_REDIRECT_TO is set; every message then goes to that
 // one test inbox (e.g. the instructors' squad inbox) with the original recipient noted at the top.
 // The console is public, so this stops anyone from using the connected account to email strangers.
-// Automated test runs ("qa-*" files, "QA …" campaigns) and the landing-page showcase never send.
+// Automated test runs ("qa-*" files, "QA …" campaigns), simulations (a Replies sheet of pretend
+// replies, or "fast-forward") and the landing-page showcase never send.
 
 import type { Campaign, Email } from "./types";
 import { getMailAccount, rememberThread } from "./mailstore";
@@ -31,15 +32,15 @@ export async function mailStatus() {
   };
 }
 
-export function isTestRun(c: Pick<Campaign, "id" | "file_name" | "invites">): boolean {
-  return /^qa-/i.test(c.file_name) || /^QA /.test(c.invites[0]?.campaign ?? "") || c.id === "cmp_showcase";
+export function isTestRun(c: Pick<Campaign, "id" | "file_name" | "invites"> & { simulated?: boolean }): boolean {
+  return Boolean(c.simulated) || /^qa-/i.test(c.file_name) || /^QA /.test(c.invites[0]?.campaign ?? "") || c.id === "cmp_showcase";
 }
 
 function testModeBody(e: Email) {
   return `[Test mode – originally addressed to ${e.to}]\n\n${e.body}`;
 }
 
-export async function deliver(c: Pick<Campaign, "id" | "file_name" | "invites">, emails: Email[]): Promise<void> {
+export async function deliver(c: Pick<Campaign, "id" | "file_name" | "invites"> & { simulated?: boolean }, emails: Email[]): Promise<void> {
   if (emails.length === 0 || isTestRun(c)) return;
   const status = await mailStatus();
   const to = status.sends_to;

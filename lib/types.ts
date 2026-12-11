@@ -118,6 +118,7 @@ export interface Campaign {
   invites: InviteState[];
   outbox: Email[];
   summary_sent: boolean;
+  simulated?: boolean; // pretend replies (Replies sheet) or fast-forwarded: never sends real email
   completed_at: string | null;
 }
 

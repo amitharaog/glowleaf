@@ -132,6 +132,7 @@ export async function uploadRoster(input: UploadInput) {
 
   const c = createCampaign(result.roster, input.fileName);
   const scripted = result.roster.replies.length > 0;
+  if (scripted || input.fastForward) c.simulated = true;
   if (scripted) await runScript(c, result.roster.replies, interpret);
   else if (input.fastForward) fastForwardToEnd(c);
   await saveCampaign(c);
